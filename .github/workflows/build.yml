@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.1
+          version: 1.0.2
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, and Sinner Crystal PvP Gear
@@ -37,7 +37,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.1</version>
+              <version>1.0.2</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -100,6 +100,7 @@ jobs:
           import org.bukkit.event.inventory.InventoryClickEvent;
           import org.bukkit.event.inventory.InventoryDragEvent;
           import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+          import org.bukkit.event.player.PlayerCommandSendEvent;
           import org.bukkit.inventory.DoubleChestInventory;
           import org.bukkit.inventory.Inventory;
           import org.bukkit.inventory.InventoryHolder;
@@ -173,15 +174,33 @@ jobs:
                   getServer().getPluginManager().registerEvents(this, this);
 
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 100L, 200L);
-                  getLogger().info("StrudsSinShop enabled with /sinshop command override!");
+                  getLogger().info("StrudsSinShop enabled with /sinshop override and /shardshop disabled!");
               }
 
-              // Intercepts /sinshop before StrudSMPCore's older /sinshop command runs
+              // Hide /shardshop and old namespaced sinshop commands from tab-complete
+              @EventHandler(priority = EventPriority.HIGHEST)
+              public void onCommandSend(PlayerCommandSendEvent event) {
+                  event.getCommands().removeIf(cmd -> {
+                      String lower = cmd.toLowerCase(Locale.ROOT);
+                      return lower.equals("shardshop")
+                              || lower.equals("strudsmpcore:shardshop")
+                              || lower.equals("strudsmpcore:sinshop");
+                  });
+              }
+
+              // Block /shardshop completely and route /sinshop to the new Sin Shop menu
               @EventHandler(priority = EventPriority.LOWEST)
               public void onSinShopCommandOverride(PlayerCommandPreprocessEvent event) {
                   String msg = event.getMessage().trim().toLowerCase(Locale.ROOT);
-                  if (msg.equals("/sinshop") || msg.startsWith("/sinshop ")
-                          || msg.equals("/strudsmpcore:sinshop") || msg.startsWith("/strudsmpcore:sinshop ")) {
+                  String baseCmd = msg.split("\\s+")[0];
+
+                  if (baseCmd.equals("/shardshop") || baseCmd.equals("/strudsmpcore:shardshop")) {
+                      event.setCancelled(true);
+                      event.getPlayer().sendMessage(Component.text("Unknown command. Use /sinshop instead.", NamedTextColor.RED));
+                      return;
+                  }
+
+                  if (baseCmd.equals("/sinshop") || baseCmd.equals("/strudsmpcore:sinshop")) {
                       event.setCancelled(true);
                       openMainMenu(event.getPlayer());
                   }
@@ -764,5 +783,5 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.1
-          path: target/StrudsSinShop-1.0.1.jar
+          name: StrudsSinShop-1.0.2
+          path: target/StrudsSinShop-1.0.2.jar
