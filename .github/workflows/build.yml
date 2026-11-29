@@ -1,0 +1,764 @@
+name: Build StrudsSinShop JAR
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Generate Plugin Source & Config
+        run: |
+          rm -rf src target pom.xml
+          mkdir -p src/main/java/com/strudsen/sinshop src/main/resources
+
+          cat << 'EOF' > src/main/resources/plugin.yml
+          name: StrudsSinShop
+          version: 1.0.0
+          main: com.strudsen.sinshop.StrudsSinShop
+          api-version: '1.21'
+          description: Strud SMP /sinshop with Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, and Sinner Crystal PvP Gear
+          softdepend: [StrudSMPCore, DonutEconomy, StrudsSpawners]
+          commands:
+            sinshop:
+              description: Open the Strud SMP Sin Shop
+              usage: /sinshop
+          EOF
+
+          cat << 'EOF' > pom.xml
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.strudsen</groupId>
+              <artifactId>StrudsSinShop</artifactId>
+              <version>1.0.0</version>
+              <packaging>jar</packaging>
+              <properties>
+                  <maven.compiler.source>21</maven.compiler.source>
+                  <maven.compiler.target>21</maven.compiler.target>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              </properties>
+              <repositories>
+                  <repository>
+                      <id>papermc</id>
+                      <url>https://repo.papermc.io/repository/maven-public/</url>
+                  </repository>
+              </repositories>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.papermc.paper</groupId>
+                      <artifactId>paper-api</artifactId>
+                      <version>1.21.4-R0.1-SNAPSHOT</version>
+                      <scope>provided</scope>
+                  </dependency>
+              </dependencies>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <version>3.13.0</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          EOF
+
+          cat << 'EOF' > src/main/java/com/strudsen/sinshop/StrudsSinShop.java
+          package com.strudsen.sinshop;
+
+          import net.kyori.adventure.text.Component;
+          import net.kyori.adventure.text.format.NamedTextColor;
+          import net.kyori.adventure.text.format.TextDecoration;
+          import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+          import org.bukkit.Bukkit;
+          import org.bukkit.Material;
+          import org.bukkit.NamespacedKey;
+          import org.bukkit.Sound;
+          import org.bukkit.block.Block;
+          import org.bukkit.block.BlockFace;
+          import org.bukkit.block.Chest;
+          import org.bukkit.block.Container;
+          import org.bukkit.block.CreatureSpawner;
+          import org.bukkit.command.Command;
+          import org.bukkit.command.CommandExecutor;
+          import org.bukkit.command.CommandSender;
+          import org.bukkit.configuration.file.YamlConfiguration;
+          import org.bukkit.enchantments.Enchantment;
+          import org.bukkit.entity.EntityType;
+          import org.bukkit.entity.Player;
+          import org.bukkit.event.EventHandler;
+          import org.bukkit.event.EventPriority;
+          import org.bukkit.event.Listener;
+          import org.bukkit.event.block.BlockBreakEvent;
+          import org.bukkit.event.inventory.InventoryClickEvent;
+          import org.bukkit.event.inventory.InventoryDragEvent;
+          import org.bukkit.inventory.DoubleChestInventory;
+          import org.bukkit.inventory.Inventory;
+          import org.bukkit.inventory.InventoryHolder;
+          import org.bukkit.inventory.ItemFlag;
+          import org.bukkit.inventory.ItemStack;
+          import org.bukkit.inventory.meta.BlockStateMeta;
+          import org.bukkit.inventory.meta.ItemMeta;
+          import org.bukkit.persistence.PersistentDataContainer;
+          import org.bukkit.persistence.PersistentDataType;
+          import org.bukkit.plugin.Plugin;
+          import org.bukkit.plugin.java.JavaPlugin;
+          import org.bukkit.util.Vector;
+          import org.jetbrains.annotations.NotNull;
+
+          import java.io.File;
+          import java.io.IOException;
+          import java.lang.reflect.Method;
+          import java.util.*;
+
+          public class StrudsSinShop extends JavaPlugin implements CommandExecutor, Listener {
+
+              private NamespacedKey keyToolType;
+              private NamespacedKey keyExpiresAt;
+              private NamespacedKey keyShopId;
+              private NamespacedKey keySpawnerMob;
+
+              private final Set<UUID> active3x3Mining = new HashSet<>();
+
+              private static final long DURATION_TOOL_MS = ((12L * 60L) + 59L) * 60L * 1000L; // 12h 59m
+              private static final long DURATION_ELYTRA_MS = 6L * 60L * 60L * 1000L;            // 6h 0m
+
+              private enum MenuType { MAIN, SPAWNERS, TOOLS }
+
+              private static final class SinShopHolder implements InventoryHolder {
+                  final MenuType type;
+                  final Map<Integer, String> slotActions = new HashMap<>();
+                  Inventory inv;
+
+                  SinShopHolder(MenuType type) {
+                      this.type = type;
+                  }
+
+                  @Override
+                  public Inventory getInventory() {
+                      return inv;
+                  }
+              }
+
+              private record SpawnerOption(String id, String name, EntityType mob, int cost) {}
+
+              private static final List<SpawnerOption> SPAWNERS = List.of(
+                      new SpawnerOption("spawner_zombie", "Zombie Spawner", EntityType.ZOMBIE, 150),
+                      new SpawnerOption("spawner_skeleton", "Skeleton Spawner", EntityType.SKELETON, 200),
+                      new SpawnerOption("spawner_spider", "Spider Spawner", EntityType.SPIDER, 200),
+                      new SpawnerOption("spawner_creeper", "Creeper Spawner", EntityType.CREEPER, 450),
+                      new SpawnerOption("spawner_blaze", "Blaze Spawner", EntityType.BLAZE, 750),
+                      new SpawnerOption("spawner_enderman", "Enderman Spawner", EntityType.ENDERMAN, 900),
+                      new SpawnerOption("spawner_iron_golem", "Iron Golem Spawner", EntityType.IRON_GOLEM, 1500)
+              );
+
+              @Override
+              public void onEnable() {
+                  keyToolType = new NamespacedKey(this, "sin_tool_type");
+                  keyExpiresAt = new NamespacedKey(this, "sin_expires_at");
+                  keyShopId = new NamespacedKey(this, "sin_shop_item_id");
+                  // Matches StrudsSpawners PDC key so bought spawners stack properly
+                  keySpawnerMob = new NamespacedKey("strudsspawners", "mob_type");
+
+                  if (getCommand("sinshop") != null) {
+                      getCommand("sinshop").setExecutor(this);
+                  }
+                  getServer().getPluginManager().registerEvents(this, this);
+
+                  // Check every 10 seconds (200 ticks) for expired Sin Pickaxes, Sin Axes, and Sin Elytras
+                  Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 100L, 200L);
+                  getLogger().info("StrudsSinShop enabled with Spawners, Tools & Sinner Set!");
+              }
+
+              @Override
+              public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
+                  if (!(sender instanceof Player p)) {
+                      sender.sendMessage("Players only.");
+                      return true;
+                  }
+                  openMainMenu(p);
+                  return true;
+              }
+
+              // ==================== MENUS ====================
+
+              public void openMainMenu(Player p) {
+                  SinShopHolder holder = new SinShopHolder(MenuType.MAIN);
+                  Inventory inv = Bukkit.createInventory(holder, 27, Component.text("Sin Shop", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD));
+                  holder.inv = inv;
+
+                  ItemStack filler = pane(Material.BLACK_STAINED_GLASS_PANE);
+                  for (int i = 0; i < 27; i++) inv.setItem(i, filler);
+
+                  long sins = getSins(p.getUniqueId());
+                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
+                          List.of(Component.text("Earn Sins by killing players & mobs!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))));
+
+                  inv.setItem(11, icon(Material.SPAWNER, "Spawners", NamedTextColor.GOLD,
+                          List.of(
+                                  Component.text("Browse mob spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.empty(),
+                                  Component.text("Click to open Spawners", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                          )));
+                  holder.slotActions.put(11, "cat_spawners");
+
+                  inv.setItem(15, icon(Material.NETHERITE_PICKAXE, "Tools & Sinner Gear", NamedTextColor.DARK_PURPLE,
+                          List.of(
+                                  Component.text("• Sin Pickaxe (3x3x2 Miner)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• Sin Axe (Chest Auto-Seller)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• Sin Elytra (6h Flight)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• Full Sinner Crystal PvP Set", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.empty(),
+                                  Component.text("Click to open Tools & Gear", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                          )));
+                  holder.slotActions.put(15, "cat_tools");
+
+                  p.openInventory(inv);
+              }
+
+              public void openSpawnersMenu(Player p) {
+                  SinShopHolder holder = new SinShopHolder(MenuType.SPAWNERS);
+                  Inventory inv = Bukkit.createInventory(holder, 36, Component.text("Sin Shop - Spawners", NamedTextColor.GOLD, TextDecoration.BOLD));
+                  holder.inv = inv;
+
+                  ItemStack filler = pane(Material.BLACK_STAINED_GLASS_PANE);
+                  for (int i = 0; i < 36; i++) inv.setItem(i, filler);
+
+                  long sins = getSins(p.getUniqueId());
+                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE, List.of()));
+
+                  int[] slots = {10, 11, 12, 13, 14, 15, 16};
+                  for (int i = 0; i < SPAWNERS.size(); i++) {
+                      SpawnerOption opt = SPAWNERS.get(i);
+                      ItemStack display = buildSpawnerItem(opt.mob, opt.name);
+                      ItemMeta meta = display.getItemMeta();
+                      meta.lore(List.of(
+                              Component.text("Price: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                      .append(Component.text(opt.cost + " Sins", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)),
+                              Component.empty(),
+                              Component.text(sins >= opt.cost ? "Click to purchase!" : "Not enough Sins",
+                                      sins >= opt.cost ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
+                      ));
+                      display.setItemMeta(meta);
+                      inv.setItem(slots[i], display);
+                      holder.slotActions.put(slots[i], opt.id);
+                  }
+
+                  inv.setItem(31, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
+                  holder.slotActions.put(31, "back_main");
+                  p.openInventory(inv);
+              }
+
+              public void openToolsMenu(Player p) {
+                  SinShopHolder holder = new SinShopHolder(MenuType.TOOLS);
+                  Inventory inv = Bukkit.createInventory(holder, 45, Component.text("Sin Shop - Tools & Gear", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD));
+                  holder.inv = inv;
+
+                  ItemStack filler = pane(Material.BLACK_STAINED_GLASS_PANE);
+                  for (int i = 0; i < 45; i++) inv.setItem(i, filler);
+
+                  long sins = getSins(p.getUniqueId());
+                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE, List.of()));
+
+                  // Top Row: Temporary Sin Tools & Sin Elytra
+                  addShopDisplay(inv, holder, 11, createSinPickaxe(true), 1500, sins, "buy_sin_pickaxe");
+                  addShopDisplay(inv, holder, 13, createSinAxe(true), 1500, sins, "buy_sin_axe");
+                  addShopDisplay(inv, holder, 15, createSinElytra(true), 700, sins, "buy_sin_elytra");
+
+                  // Bottom Row: Sinner Crystal PvP Set (650 Sins each)
+                  addShopDisplay(inv, holder, 20, createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false), 650, sins, "buy_sinner_helmet");
+                  addShopDisplay(inv, holder, 21, createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false), 650, sins, "buy_sinner_chestplate");
+                  addShopDisplay(inv, holder, 22, createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true), 650, sins, "buy_sinner_leggings");
+                  addShopDisplay(inv, holder, 23, createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false), 650, sins, "buy_sinner_boots");
+                  addShopDisplay(inv, holder, 24, createSinnerSword(), 650, sins, "buy_sinner_sword");
+
+                  inv.setItem(40, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
+                  holder.slotActions.put(40, "back_main");
+                  p.openInventory(inv);
+              }
+
+              private void addShopDisplay(Inventory inv, SinShopHolder holder, int slot, ItemStack baseItem, int cost, long playerSins, String action) {
+                  ItemStack display = baseItem.clone();
+                  ItemMeta meta = display.getItemMeta();
+                  List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                  lore.add(Component.empty());
+                  lore.add(Component.text("Price: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                          .append(Component.text(cost + " Sins", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)));
+                  lore.add(Component.text(playerSins >= cost ? "Click to purchase!" : "Not enough Sins",
+                          playerSins >= cost ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false));
+                  meta.lore(lore);
+                  display.setItemMeta(meta);
+                  inv.setItem(slot, display);
+                  holder.slotActions.put(slot, action);
+              }
+
+              // ==================== ITEM BUILDERS ====================
+
+              private ItemStack createSinPickaxe(boolean preview) {
+                  ItemStack item = new ItemStack(Material.NETHERITE_PICKAXE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Pickaxe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "PICKAXE");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+
+                  meta.lore(List.of(
+                          Component.text("Mines a 3x3 area, 2 blocks deep (3x3x2)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 12h 59m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "12h 59m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinAxe(boolean preview) {
+                  ItemStack item = new ItemStack(Material.NETHERITE_AXE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Axe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "AXE");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+
+                  meta.lore(List.of(
+                          Component.text("Hit/break a chest to auto-sell all contents", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("without breaking the chest itself!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 12h 59m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "12h 59m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinElytra(boolean preview) {
+                  ItemStack item = new ItemStack(Material.ELYTRA);
+                  ItemMeta meta = item.getItemMeta();
+                  // Named "Sin Elytra" in purple as requested
+                  meta.displayName(Component.text("Sin Elytra", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "ELYTRA");
+                  long expiresAt = System.currentTimeMillis() + DURATION_ELYTRA_MS;
+                  if (!preview) pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+
+                  meta.lore(List.of(
+                          Component.text("Temporary Wings: 6h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "6h 0m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinnerArmor(String name, Material mat, boolean blastProt) {
+                  ItemStack item = new ItemStack(mat);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text(name, NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(blastProt ? Enchantment.BLAST_PROTECTION : Enchantment.PROTECTION, 4, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  if (mat == Material.NETHERITE_HELMET) {
+                      meta.addEnchant(Enchantment.RESPIRATION, 3, true);
+                      meta.addEnchant(Enchantment.AQUA_AFFINITY, 1, true);
+                  } else if (mat == Material.NETHERITE_LEGGINGS) {
+                      meta.addEnchant(Enchantment.SWIFT_SNEAK, 3, true);
+                  } else if (mat == Material.NETHERITE_BOOTS) {
+                      meta.addEnchant(Enchantment.FEATHER_FALLING, 4, true);
+                      meta.addEnchant(Enchantment.DEPTH_STRIDER, 3, true);
+                      meta.addEnchant(Enchantment.SOUL_SPEED, 3, true);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Sinner Set • Crystal PvP Gear", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinnerSword() {
+                  ItemStack item = new ItemStack(Material.NETHERITE_SWORD);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Sword", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.SHARPNESS, 5, true);
+                  meta.addEnchant(Enchantment.KNOCKBACK, 2, true);
+                  meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
+                  meta.addEnchant(Enchantment.SWEEPING_EDGE, 3, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.lore(List.of(
+                          Component.text("Sinner Set • Crystal PvP Gear", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack buildSpawnerItem(EntityType mob, String displayName) {
+                  ItemStack item = new ItemStack(Material.SPAWNER);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text(displayName, NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.getPersistentDataContainer().set(keySpawnerMob, PersistentDataType.STRING, mob.name());
+                  if (meta instanceof BlockStateMeta bsm && bsm.getBlockState() instanceof CreatureSpawner cs) {
+                      cs.setSpawnedType(mob);
+                      bsm.setBlockState(cs);
+                  }
+                  meta.addItemFlags(ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              // ==================== SHOP CLICK HANDLING ====================
+
+              @EventHandler
+              public void onShopClick(InventoryClickEvent e) {
+                  if (!(e.getWhoClicked() instanceof Player p)) return;
+                  if (!(e.getInventory().getHolder() instanceof SinShopHolder holder)) return;
+                  e.setCancelled(true);
+                  if (e.getClickedInventory() != e.getInventory()) return;
+
+                  String action = holder.slotActions.get(e.getRawSlot());
+                  if (action == null) return;
+
+                  p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f);
+                  switch (action) {
+                      case "cat_spawners" -> Bukkit.getScheduler().runTask(this, () -> openSpawnersMenu(p));
+                      case "cat_tools" -> Bukkit.getScheduler().runTask(this, () -> openToolsMenu(p));
+                      case "back_main" -> Bukkit.getScheduler().runTask(this, () -> openMainMenu(p));
+                      case "buy_sin_pickaxe" -> purchase(p, 1500, createSinPickaxe(false), "Sin Pickaxe", MenuType.TOOLS);
+                      case "buy_sin_axe" -> purchase(p, 1500, createSinAxe(false), "Sin Axe", MenuType.TOOLS);
+                      case "buy_sin_elytra" -> purchase(p, 700, createSinElytra(false), "Sin Elytra", MenuType.TOOLS);
+                      case "buy_sinner_helmet" -> purchase(p, 650, createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false), "Sin Helmet", MenuType.TOOLS);
+                      case "buy_sinner_chestplate" -> purchase(p, 650, createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false), "Sin Chestplate", MenuType.TOOLS);
+                      case "buy_sinner_leggings" -> purchase(p, 650, createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true), "Sin Leggings", MenuType.TOOLS);
+                      case "buy_sinner_boots" -> purchase(p, 650, createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false), "Sin Boots", MenuType.TOOLS);
+                      case "buy_sinner_sword" -> purchase(p, 650, createSinnerSword(), "Sin Sword", MenuType.TOOLS);
+                      default -> {
+                          for (SpawnerOption opt : SPAWNERS) {
+                              if (opt.id.equals(action)) {
+                                  purchase(p, opt.cost, buildSpawnerItem(opt.mob, opt.name), opt.name, MenuType.SPAWNERS);
+                                  break;
+                              }
+                          }
+                      }
+                  }
+              }
+
+              @EventHandler
+              public void onShopDrag(InventoryDragEvent e) {
+                  if (e.getInventory().getHolder() instanceof SinShopHolder) {
+                      e.setCancelled(true);
+                  }
+              }
+
+              private void purchase(Player p, int cost, ItemStack reward, String label, MenuType reopenMenu) {
+                  if (!takeSins(p.getUniqueId(), cost)) {
+                      p.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                              .append(Component.text("You need " + cost + " Sins to buy " + label + "!", NamedTextColor.RED)));
+                      p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                      return;
+                  }
+                  Map<Integer, ItemStack> left = p.getInventory().addItem(reward);
+                  for (ItemStack extra : left.values()) {
+                      p.getWorld().dropItemNaturally(p.getLocation(), extra);
+                  }
+                  p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
+                  p.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                          .append(Component.text("Purchased ", NamedTextColor.GREEN))
+                          .append(Component.text(label, NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD))
+                          .append(Component.text(" for " + cost + " Sins!", NamedTextColor.GREEN)));
+
+                  Bukkit.getScheduler().runTask(this, () -> {
+                      if (reopenMenu == MenuType.SPAWNERS) openSpawnersMenu(p);
+                      else if (reopenMenu == MenuType.TOOLS) openToolsMenu(p);
+                  });
+              }
+
+              // ==================== SIN PICKAXE (3x3x2) & SIN AXE (AUTO-SELL CHEST) ====================
+
+              @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+              public void onBlockBreak(BlockBreakEvent event) {
+                  Player p = event.getPlayer();
+                  if (active3x3Mining.contains(p.getUniqueId())) return;
+
+                  ItemStack hand = p.getInventory().getItemInMainHand();
+                  if (hand.getType().isAir() || !hand.hasItemMeta()) return;
+
+                  ItemMeta meta = hand.getItemMeta();
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  String toolType = pdc.get(keyToolType, PersistentDataType.STRING);
+                  if (toolType == null) return;
+
+                  Long expiresAt = pdc.get(keyExpiresAt, PersistentDataType.LONG);
+                  if (expiresAt != null && System.currentTimeMillis() >= expiresAt) {
+                      p.getInventory().setItemInMainHand(null);
+                      p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+                      p.sendMessage(Component.text("[SinShop] Your temporary Sin tool has expired and shattered!", NamedTextColor.RED));
+                      event.setCancelled(true);
+                      return;
+                  }
+
+                  Block center = event.getBlock();
+
+                  // 1. SIN AXE: Auto-sell all contents in a chest without breaking the chest
+                  if ("AXE".equals(toolType)) {
+                      if (center.getState() instanceof Container container) {
+                          event.setCancelled(true);
+                          Inventory targetInv = container.getInventory();
+                          if (container instanceof Chest chest && chest.getInventory() instanceof DoubleChestInventory dci) {
+                              targetInv = dci;
+                          }
+                          sellContainerContents(p, targetInv);
+                      }
+                      return;
+                  }
+
+                  // 2. SIN PICKAXE: Break 3x3 wide and 2 blocks deep (3x3x2) in facing direction
+                  if ("PICKAXE".equals(toolType)) {
+                      BlockFace facing = getFacingDirection(p);
+                      // Depth goes forward into the wall/floor the player is mining
+                      Vector depthVec = new Vector(facing.getModX(), facing.getModY(), facing.getModZ());
+                      Vector rightVec;
+                      Vector upVec;
+                      if (facing == BlockFace.UP || facing == BlockFace.DOWN) {
+                          rightVec = new Vector(1, 0, 0);
+                          upVec = new Vector(0, 0, 1);
+                      } else {
+                          upVec = new Vector(0, 1, 0);
+                          rightVec = depthVec.clone().crossProduct(upVec).normalize();
+                      }
+
+                      active3x3Mining.add(p.getUniqueId());
+                      try {
+                          for (int d = 0; d < 2; d++) { // 2 blocks deep
+                              for (int r = -1; r <= 1; r++) { // 3 wide
+                                  for (int u = -1; u <= 1; u++) { // 3 tall
+                                      if (d == 0 && r == 0 && u == 0) continue; // Center block already handled by event
+                                      int dx = (int) Math.round(depthVec.getX() * d + rightVec.getX() * r + upVec.getX() * u);
+                                      int dy = (int) Math.round(depthVec.getY() * d + rightVec.getY() * r + upVec.getY() * u);
+                                      int dz = (int) Math.round(depthVec.getZ() * d + rightVec.getZ() * r + upVec.getZ() * u);
+
+                                      Block target = center.getRelative(dx, dy, dz);
+                                      Material mat = target.getType();
+                                      if (mat.isAir() || mat == Material.BEDROCK || mat == Material.BARRIER
+                                              || mat == Material.END_PORTAL_FRAME || mat == Material.SPAWNER
+                                              || target.getState() instanceof Container) {
+                                          continue;
+                                      }
+                                      if (target.getDrops(hand, p).isEmpty() && mat.getHardness() < 0) continue;
+                                      p.breakBlock(target);
+                                  }
+                              }
+                          }
+                      } finally {
+                          active3x3Mining.remove(p.getUniqueId());
+                      }
+                  }
+              }
+
+              private BlockFace getFacingDirection(Player p) {
+                  float pitch = p.getLocation().getPitch();
+                  if (pitch <= -55f) return BlockFace.UP;
+                  if (pitch >= 55f) return BlockFace.DOWN;
+                  return p.getFacing();
+              }
+
+              private void sellContainerContents(Player p, Inventory inv) {
+                  Plugin eco = Bukkit.getPluginManager().getPlugin("DonutEconomy");
+                  if (eco == null || !eco.isEnabled()) {
+                      p.sendMessage(Component.text("[SinShop] DonutEconomy is not loaded!", NamedTextColor.RED));
+                      return;
+                  }
+                  try {
+                      Method getPrices = eco.getClass().getMethod("getPrices");
+                      Object prices = getPrices.invoke(eco);
+                      Method sellValue = prices.getClass().getMethod("sellValue", ItemStack.class);
+                      Method containerValue = prices.getClass().getMethod("containerValue", ItemStack.class);
+                      Method emptySellable = prices.getClass().getMethod("emptySellable", ItemStack.class);
+                      Method deposit = eco.getClass().getMethod("deposit", UUID.class, long.class);
+                      Method format = eco.getClass().getMethod("format", long.class);
+
+                      double total = 0.0;
+                      int itemsSold = 0;
+
+                      for (int i = 0; i < inv.getSize(); i++) {
+                          ItemStack stack = inv.getItem(i);
+                          if (stack == null || stack.getType().isAir()) continue;
+
+                          double insideShulker = (double) containerValue.invoke(prices, stack);
+                          if (insideShulker > 0) {
+                              total += insideShulker;
+                              itemsSold += stack.getAmount();
+                              emptySellable.invoke(prices, stack);
+                              inv.setItem(i, stack);
+                              continue;
+                          }
+
+                          double val = (double) sellValue.invoke(prices, stack);
+                          if (val > 0) {
+                              total += val;
+                              itemsSold += stack.getAmount();
+                              inv.setItem(i, null);
+                          }
+                      }
+
+                      long payout = (long) Math.floor(total);
+                      if (payout <= 0) {
+                          p.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                  .append(Component.text("No sellable items found in that chest!", NamedTextColor.YELLOW)));
+                          return;
+                      }
+
+                      deposit.invoke(eco, p.getUniqueId(), payout);
+                      String formatted = (String) format.invoke(null, payout);
+                      p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9f, 1.4f);
+                      p.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                              .append(Component.text("Sin Axe auto-sold " + itemsSold + " items for ", NamedTextColor.GREEN))
+                              .append(Component.text(formatted, NamedTextColor.GOLD, TextDecoration.BOLD))
+                              .append(Component.text("!", NamedTextColor.GREEN)));
+                  } catch (Exception ex) {
+                      getLogger().warning("Sin Axe sell error: " + ex.getMessage());
+                  }
+              }
+
+              // ==================== TEMPORARY ITEM EXPIRATION & LORE TIMER ====================
+
+              private void tickExpiredItems() {
+                  long now = System.currentTimeMillis();
+                  for (Player p : Bukkit.getOnlinePlayers()) {
+                      boolean brokeAny = false;
+                      brokeAny |= checkAndUpdateInventory(p.getInventory(), now);
+                      brokeAny |= checkAndUpdateInventory(p.getEnderChest(), now);
+                      if (brokeAny) {
+                          p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 0.9f);
+                          p.sendMessage(Component.text("[SinShop] One of your temporary Sin items reached 0m and shattered!", NamedTextColor.RED));
+                      }
+                  }
+              }
+
+              private boolean checkAndUpdateInventory(Inventory inv, long now) {
+                  boolean broke = false;
+                  for (int i = 0; i < inv.getSize(); i++) {
+                      ItemStack item = inv.getItem(i);
+                      if (item == null || item.getType().isAir() || !item.hasItemMeta()) continue;
+                      ItemMeta meta = item.getItemMeta();
+                      PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                      Long expiresAt = pdc.get(keyExpiresAt, PersistentDataType.LONG);
+                      if (expiresAt == null) continue;
+
+                      if (now >= expiresAt) {
+                          inv.setItem(i, null);
+                          broke = true;
+                      } else if (meta.hasLore()) {
+                          List<Component> lore = new ArrayList<>(meta.lore());
+                          String updatedLine = "Time Left: " + formatRemaining(expiresAt);
+                          for (int l = 0; l < lore.size(); l++) {
+                              String plain = PlainTextComponentSerializer.plainText().serialize(lore.get(l));
+                              if (plain.startsWith("Time Left:")) {
+                                  lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                              }
+                          }
+                          meta.lore(lore);
+                          item.setItemMeta(meta);
+                      }
+                  }
+                  return broke;
+              }
+
+              private String formatRemaining(long expiresAt) {
+                  long diff = Math.max(0, expiresAt - System.currentTimeMillis());
+                  long totalMinutes = diff / 60_000L;
+                  long hours = totalMinutes / 60L;
+                  long mins = totalMinutes % 60L;
+                  return hours + "h " + mins + "m";
+              }
+
+              // ==================== STRUDSMPCORE SINS BRIDGE ====================
+
+              private long getSins(UUID uuid) {
+                  Plugin core = Bukkit.getPluginManager().getPlugin("StrudSMPCore");
+                  if (core != null) {
+                      for (String methodName : List.of("getSins", "getPlayerSins")) {
+                          try {
+                              Method m = core.getClass().getMethod(methodName, UUID.class);
+                              Object res = m.invoke(core, uuid);
+                              if (res instanceof Number n) return n.longValue();
+                          } catch (Exception ignored) {}
+                      }
+                      File f = new File(core.getDataFolder(), "playerdata.yml");
+                      if (f.exists()) {
+                          YamlConfiguration yaml = YamlConfiguration.loadConfiguration(f);
+                          return yaml.getLong(uuid + ".sins", 0L);
+                      }
+                  }
+                  return 0L;
+              }
+
+              private boolean takeSins(UUID uuid, long amount) {
+                  long current = getSins(uuid);
+                  if (current < amount) return false;
+
+                  Plugin core = Bukkit.getPluginManager().getPlugin("StrudSMPCore");
+                  if (core != null) {
+                      for (String methodName : List.of("takeSins", "removeSins")) {
+                          try {
+                              Method m = core.getClass().getMethod(methodName, UUID.class, long.class);
+                              Object res = m.invoke(core, uuid, amount);
+                              if (res instanceof Boolean b) return b;
+                              return true;
+                          } catch (Exception ignored) {}
+                      }
+                      try {
+                          Method m = core.getClass().getMethod("setSins", UUID.class, long.class);
+                          m.invoke(core, uuid, current - amount);
+                          return true;
+                      } catch (Exception ignored) {}
+
+                      File f = new File(core.getDataFolder(), "playerdata.yml");
+                      if (f.exists()) {
+                          YamlConfiguration yaml = YamlConfiguration.loadConfiguration(f);
+                          yaml.set(uuid + ".sins", current - amount);
+                          try { yaml.save(f); return true; } catch (IOException ignored) {}
+                      }
+                  }
+                  return false;
+              }
+
+              // ==================== UI HELPERS ====================
+
+              private ItemStack pane(Material mat) {
+                  ItemStack item = new ItemStack(mat);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text(" "));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack icon(Material mat, String title, NamedTextColor color, List<Component> lore) {
+                  ItemStack item = new ItemStack(mat);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text(title, color, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  if (lore != null && !lore.isEmpty()) meta.lore(lore);
+                  meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+                  item.setItemMeta(meta);
+                  return item;
+              }
+          }
+          EOF
+
+      - name: Compile JAR
+        run: mvn clean package
+
+      - name: Upload Plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: StrudsSinShop-1.0.0
+          path: target/StrudsSinShop-1.0.0.jar
