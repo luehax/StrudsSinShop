@@ -334,6 +334,8 @@ jobs:
                   meta.displayName(Component.text("Sin Pickaxe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  eta.addEnchant(Enchantment.FORTUNE, 3, true);
                   PersistentDataContainer pdc = meta.getPersistentDataContainer();
                   pdc.set(keyToolType, PersistentDataType.STRING, "PICKAXE");
                   long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
@@ -354,6 +356,7 @@ jobs:
                   meta.displayName(Component.text("Sin Axe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
                   PersistentDataContainer pdc = meta.getPersistentDataContainer();
                   pdc.set(keyToolType, PersistentDataType.STRING, "AXE");
                   long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
@@ -374,6 +377,7 @@ jobs:
                   ItemMeta meta = item.getItemMeta();
                   meta.displayName(Component.text("Sin Elytra", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
                   PersistentDataContainer pdc = meta.getPersistentDataContainer();
                   pdc.set(keyToolType, PersistentDataType.STRING, "ELYTRA");
                   long expiresAt = System.currentTimeMillis() + DURATION_ELYTRA_MS;
