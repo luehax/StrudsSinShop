@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.0
+          version: 1.0.1
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, and Sinner Crystal PvP Gear
@@ -37,7 +37,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.0</version>
+              <version>1.0.1</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -99,6 +99,7 @@ jobs:
           import org.bukkit.event.block.BlockBreakEvent;
           import org.bukkit.event.inventory.InventoryClickEvent;
           import org.bukkit.event.inventory.InventoryDragEvent;
+          import org.bukkit.event.player.PlayerCommandPreprocessEvent;
           import org.bukkit.inventory.DoubleChestInventory;
           import org.bukkit.inventory.Inventory;
           import org.bukkit.inventory.InventoryHolder;
@@ -164,7 +165,6 @@ jobs:
                   keyToolType = new NamespacedKey(this, "sin_tool_type");
                   keyExpiresAt = new NamespacedKey(this, "sin_expires_at");
                   keyShopId = new NamespacedKey(this, "sin_shop_item_id");
-                  // Matches StrudsSpawners PDC key so bought spawners stack properly
                   keySpawnerMob = new NamespacedKey("strudsspawners", "mob_type");
 
                   if (getCommand("sinshop") != null) {
@@ -172,9 +172,19 @@ jobs:
                   }
                   getServer().getPluginManager().registerEvents(this, this);
 
-                  // Check every 10 seconds (200 ticks) for expired Sin Pickaxes, Sin Axes, and Sin Elytras
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 100L, 200L);
-                  getLogger().info("StrudsSinShop enabled with Spawners, Tools & Sinner Set!");
+                  getLogger().info("StrudsSinShop enabled with /sinshop command override!");
+              }
+
+              // Intercepts /sinshop before StrudSMPCore's older /sinshop command runs
+              @EventHandler(priority = EventPriority.LOWEST)
+              public void onSinShopCommandOverride(PlayerCommandPreprocessEvent event) {
+                  String msg = event.getMessage().trim().toLowerCase(Locale.ROOT);
+                  if (msg.equals("/sinshop") || msg.startsWith("/sinshop ")
+                          || msg.equals("/strudsmpcore:sinshop") || msg.startsWith("/strudsmpcore:sinshop ")) {
+                      event.setCancelled(true);
+                      openMainMenu(event.getPlayer());
+                  }
               }
 
               @Override
@@ -267,12 +277,10 @@ jobs:
                   long sins = getSins(p.getUniqueId());
                   inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE, List.of()));
 
-                  // Top Row: Temporary Sin Tools & Sin Elytra
                   addShopDisplay(inv, holder, 11, createSinPickaxe(true), 1500, sins, "buy_sin_pickaxe");
                   addShopDisplay(inv, holder, 13, createSinAxe(true), 1500, sins, "buy_sin_axe");
                   addShopDisplay(inv, holder, 15, createSinElytra(true), 700, sins, "buy_sin_elytra");
 
-                  // Bottom Row: Sinner Crystal PvP Set (650 Sins each)
                   addShopDisplay(inv, holder, 20, createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false), 650, sins, "buy_sinner_helmet");
                   addShopDisplay(inv, holder, 21, createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false), 650, sins, "buy_sinner_chestplate");
                   addShopDisplay(inv, holder, 22, createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true), 650, sins, "buy_sinner_leggings");
@@ -345,7 +353,6 @@ jobs:
               private ItemStack createSinElytra(boolean preview) {
                   ItemStack item = new ItemStack(Material.ELYTRA);
                   ItemMeta meta = item.getItemMeta();
-                  // Named "Sin Elytra" in purple as requested
                   meta.displayName(Component.text("Sin Elytra", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   PersistentDataContainer pdc = meta.getPersistentDataContainer();
@@ -508,7 +515,6 @@ jobs:
 
                   Block center = event.getBlock();
 
-                  // 1. SIN AXE: Auto-sell all contents in a chest without breaking the chest
                   if ("AXE".equals(toolType)) {
                       if (center.getState() instanceof Container container) {
                           event.setCancelled(true);
@@ -521,10 +527,8 @@ jobs:
                       return;
                   }
 
-                  // 2. SIN PICKAXE: Break 3x3 wide and 2 blocks deep (3x3x2) in facing direction
                   if ("PICKAXE".equals(toolType)) {
                       BlockFace facing = getFacingDirection(p);
-                      // Depth goes forward into the wall/floor the player is mining
                       Vector depthVec = new Vector(facing.getModX(), facing.getModY(), facing.getModZ());
                       Vector rightVec;
                       Vector upVec;
@@ -538,10 +542,10 @@ jobs:
 
                       active3x3Mining.add(p.getUniqueId());
                       try {
-                          for (int d = 0; d < 2; d++) { // 2 blocks deep
-                              for (int r = -1; r <= 1; r++) { // 3 wide
-                                  for (int u = -1; u <= 1; u++) { // 3 tall
-                                      if (d == 0 && r == 0 && u == 0) continue; // Center block already handled by event
+                          for (int d = 0; d < 2; d++) {
+                              for (int r = -1; r <= 1; r++) {
+                                  for (int u = -1; u <= 1; u++) {
+                                      if (d == 0 && r == 0 && u == 0) continue;
                                       int dx = (int) Math.round(depthVec.getX() * d + rightVec.getX() * r + upVec.getX() * u);
                                       int dy = (int) Math.round(depthVec.getY() * d + rightVec.getY() * r + upVec.getY() * u);
                                       int dz = (int) Math.round(depthVec.getZ() * d + rightVec.getZ() * r + upVec.getZ() * u);
@@ -760,5 +764,5 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.0
-          path: target/StrudsSinShop-1.0.0.jar
+          name: StrudsSinShop-1.0.1
+          path: target/StrudsSinShop-1.0.1.jar
