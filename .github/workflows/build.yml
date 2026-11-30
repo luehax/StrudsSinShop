@@ -23,7 +23,7 @@ jobs:
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Crystal PvP Gear, and /buysins Store
-          softdepend: [StrudSMPCore, DonutEconomy, StrudsSpawners]
+          softdepend: [StrudSMPCore, StrudEconomy, StrudsSpawners]
           commands:
             sinshop:
               description: Open the Strud SMP Sin Shop
@@ -783,9 +783,9 @@ jobs:
               }
 
               private void sellContainerContents(Player p, Inventory inv) {
-                  Plugin eco = Bukkit.getPluginManager().getPlugin("DonutEconomy");
+                  Plugin eco = Bukkit.getPluginManager().getPlugin("StrudEconomy");
                   if (eco == null || !eco.isEnabled()) {
-                      p.sendMessage(Component.text("[SinShop] DonutEconomy is not loaded!", NamedTextColor.RED));
+                      p.sendMessage(Component.text("[SinShop] StrudEconomy is not loaded!", NamedTextColor.RED));
                       return;
                   }
                   try {
