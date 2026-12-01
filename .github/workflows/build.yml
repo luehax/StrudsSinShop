@@ -19,11 +19,11 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.3
+          version: 1.0.4
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
-          description: Strud SMP /sinshop with Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Crystal PvP Gear, and /buysins Store
-          softdepend: [StrudSMPCore, DonutEconomy, StrudsSpawners]
+          description: Strud SMP /sinshop with Anti-Dupe Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Crystal PvP Gear, and /buysins Store
+          softdepend: [StrudSMPCore, StrudEconomy, DonutEconomy, StrudsSpawners]
           commands:
             sinshop:
               description: Open the Strud SMP Sin Shop
@@ -82,7 +82,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.3</version>
+              <version>1.0.4</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -220,7 +220,8 @@ jobs:
                   keyToolType = new NamespacedKey(this, "sin_tool_type");
                   keyExpiresAt = new NamespacedKey(this, "sin_expires_at");
                   keyShopId = new NamespacedKey(this, "sin_shop_item_id");
-                  keySpawnerMob = new NamespacedKey("strudsspawners", "mob_type");
+                  // Matches StrudsSpawners v1.1.1 signed PDC key ("strudsspawners:spawner_mob_type")
+                  keySpawnerMob = new NamespacedKey("strudsspawners", "spawner_mob_type");
                   keyStoreUrl = new NamespacedKey(this, "sin_store_url");
 
                   for (String cmd : List.of("sinshop", "buysins", "sinbroadcast")) {
@@ -231,7 +232,7 @@ jobs:
                   getServer().getPluginManager().registerEvents(this, this);
 
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 100L, 200L);
-                  getLogger().info("StrudsSinShop v1.0.3 enabled with /sinshop, /buysins store, and /shardshop disabled!");
+                  getLogger().info("StrudsSinShop v1.0.4 enabled! Synced with StrudsSpawners v1.1.1.");
               }
 
               // Hide /shardshop and old namespaced sinshop commands from tab-complete
@@ -335,7 +336,7 @@ jobs:
 
                   inv.setItem(11, icon(Material.SPAWNER, "Spawners", NamedTextColor.GOLD,
                           List.of(
-                                  Component.text("Browse mob spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("Browse stackable mob spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.empty(),
                                   Component.text("Click to open Spawners", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
                           )));
@@ -436,9 +437,11 @@ jobs:
                       ItemStack display = buildSpawnerItem(opt.mob, opt.name);
                       ItemMeta meta = display.getItemMeta();
                       meta.lore(List.of(
+                              Component.text("Shift + Right-Click to stack with matching spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                              Component.text("Mine with Silk Touch to pick back up", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false),
+                              Component.empty(),
                               Component.text("Price: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                                       .append(Component.text(opt.cost + " Sins", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)),
-                              Component.empty(),
                               Component.text(sins >= opt.cost ? "Click to purchase!" : "Not enough Sins",
                                       sins >= opt.cost ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
                       ));
@@ -603,6 +606,11 @@ jobs:
                   ItemStack item = new ItemStack(Material.SPAWNER);
                   ItemMeta meta = item.getItemMeta();
                   meta.displayName(Component.text(displayName, NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.lore(List.of(
+                          Component.text("Shift + Right-Click to stack with matching spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Mine with Silk Touch to pick back up", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  // Sets strudsspawners:spawner_mob_type so StrudsSpawners v1.1.1 recognizes it as a legit spawner
                   meta.getPersistentDataContainer().set(keySpawnerMob, PersistentDataType.STRING, mob.name());
                   if (meta instanceof BlockStateMeta bsm && bsm.getBlockState() instanceof CreatureSpawner cs) {
                       cs.setSpawnedType(mob);
@@ -783,9 +791,10 @@ jobs:
               }
 
               private void sellContainerContents(Player p, Inventory inv) {
-                  Plugin eco = Bukkit.getPluginManager().getPlugin("DonutEconomy");
+                  Plugin eco = Bukkit.getPluginManager().getPlugin("StrudEconomy");
+                  if (eco == null) eco = Bukkit.getPluginManager().getPlugin("DonutEconomy");
                   if (eco == null || !eco.isEnabled()) {
-                      p.sendMessage(Component.text("[SinShop] DonutEconomy is not loaded!", NamedTextColor.RED));
+                      p.sendMessage(Component.text("[SinShop] StrudEconomy is not loaded!", NamedTextColor.RED));
                       return;
                   }
                   try {
@@ -971,5 +980,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.3
-          path: target/StrudsSinShop-1.0.3.jar
+          name: StrudsSinShop-1.0.4
+          path: target/StrudsSinShop-1.0.4.jar
+          if-no-files-found: error
