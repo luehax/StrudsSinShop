@@ -213,6 +213,7 @@ jobs:
                       new SpawnerOption("spawner_cow", "Cow Spawner", EntityType.COW, 500),
                       new SpawnerOption("spawner_creeper", "Creeper Spawner", EntityType.CREEPER, 1000),
                       new SpawnerOption("spawner_skeleton", "Skeleton Spawner", EntityType.SKELETON, 1000),
+                      new SpawnerOption("spawner_pig", "Pig Spawner", EntityType.PIG, 1500),
                       new SpawnerOption("spawner_blaze", "Blaze Spawner", EntityType.BLAZE, 1500),
                       new SpawnerOption("spawner_iron_golem", "Iron Golem Spawner", EntityType.IRON_GOLEM, 2500)
               );
