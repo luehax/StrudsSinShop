@@ -19,10 +19,10 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.5
+          version: 1.0.6
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
-          description: Strud SMP /sinshop with Anti-Dupe Spawners, Live-Timer 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Gear, and /buysins Store
+          description: Strud SMP /sinshop with Anti-Dupe Spawners, No-Bob Live-Timer 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Gear, and /buysins Store
           softdepend: [StrudSMPCore, StrudEconomy, DonutEconomy, StrudsSpawners]
           commands:
             sinshop:
@@ -82,7 +82,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.5</version>
+              <version>1.0.6</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -151,11 +151,14 @@ jobs:
           import org.bukkit.event.inventory.InventoryOpenEvent;
           import org.bukkit.event.player.PlayerCommandPreprocessEvent;
           import org.bukkit.event.player.PlayerCommandSendEvent;
+          import org.bukkit.event.player.PlayerDropItemEvent;
+          import org.bukkit.event.player.PlayerItemHeldEvent;
           import org.bukkit.inventory.DoubleChestInventory;
           import org.bukkit.inventory.Inventory;
           import org.bukkit.inventory.InventoryHolder;
           import org.bukkit.inventory.ItemFlag;
           import org.bukkit.inventory.ItemStack;
+          import org.bukkit.inventory.PlayerInventory;
           import org.bukkit.inventory.meta.BlockStateMeta;
           import org.bukkit.inventory.meta.ItemMeta;
           import org.bukkit.persistence.PersistentDataContainer;
@@ -229,9 +232,9 @@ jobs:
                   }
                   getServer().getPluginManager().registerEvents(this, this);
 
-                  // Live 1-second timer tick across player inventories, Ender Chests, and open containers
+                  // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.0.5 enabled! Live 1s expiry timer active across inventories, chests & /ah.");
+                  getLogger().info("StrudsSinShop v1.0.6 enabled! No-bob live 1s timer + Action Bar countdown active.");
               }
 
               // Public helper API used by StrudEconomy (/ah) to keep listings updated & remove expired items
@@ -251,19 +254,26 @@ jobs:
                   List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
                   String updatedLine = "Time Left: " + formatRemaining(expiresAt);
                   boolean found = false;
+                  boolean changed = false;
                   for (int l = 0; l < lore.size(); l++) {
                       String plain = PlainTextComponentSerializer.plainText().serialize(lore.get(l));
                       if (plain.startsWith("Time Left:")) {
-                          lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
                           found = true;
+                          if (!plain.equals(updatedLine)) {
+                              lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                              changed = true;
+                          }
                           break;
                       }
                   }
                   if (!found) {
                       lore.add(Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                      changed = true;
                   }
-                  meta.lore(lore);
-                  item.setItemMeta(meta);
+                  if (changed) {
+                      meta.lore(lore);
+                      item.setItemMeta(meta);
+                  }
                   return true;
               }
 
@@ -878,32 +888,80 @@ jobs:
                   }
               }
 
-              // ==================== LIVE 1-SECOND EXPIRATION & LORE TIMER ====================
+              // ==================== NO-BOB LIVE 1-SECOND EXPIRATION & ACTION BAR TIMER ====================
 
               @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
               public void onContainerOpen(InventoryOpenEvent event) {
                   long now = System.currentTimeMillis();
-                  checkAndUpdateInventory(event.getInventory(), now);
+                  checkAndUpdateInventory(event.getInventory(), now, -1, false);
+                  if (event.getPlayer() instanceof Player p) {
+                      checkAndUpdateInventory(p.getInventory(), now, -1, false);
+                      checkAndUpdateInventory(p.getEnderChest(), now, -1, false);
+                  }
+              }
+
+              @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+              public void onItemHeldSwitch(PlayerItemHeldEvent event) {
+                  PlayerInventory inv = event.getPlayer().getInventory();
+                  refreshItemTimer(inv.getItem(event.getPreviousSlot()));
+                  refreshItemTimer(inv.getItem(event.getNewSlot()));
+              }
+
+              @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+              public void onItemDrop(PlayerDropItemEvent event) {
+                  refreshItemTimer(event.getItemDrop().getItemStack());
               }
 
               private void tickExpiredItems() {
                   long now = System.currentTimeMillis();
                   for (Player p : Bukkit.getOnlinePlayers()) {
                       boolean brokeAny = false;
-                      brokeAny |= checkAndUpdateInventory(p.getInventory(), now);
-                      brokeAny |= checkAndUpdateInventory(p.getEnderChest(), now);
+                      PlayerInventory pInv = p.getInventory();
+                      int heldSlot = pInv.getHeldItemSlot();
+
+                      // Skip lore mutation on held main-hand, off-hand (40), and armor slots (36-39) to prevent hand bobbing
+                      brokeAny |= checkAndUpdateInventory(pInv, now, heldSlot, true);
+                      brokeAny |= checkAndUpdateInventory(p.getEnderChest(), now, -1, false);
+
                       Inventory top = p.getOpenInventory().getTopInventory();
                       if (top != null && top.getHolder() != null && !(top.getHolder() instanceof SinShopHolder)) {
-                          brokeAny |= checkAndUpdateInventory(top, now);
+                          brokeAny |= checkAndUpdateInventory(top, now, -1, false);
                       }
+
                       if (brokeAny) {
                           p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 0.9f);
                           p.sendMessage(Component.text("[SinShop] One of your temporary Sin items reached 0s and shattered!", NamedTextColor.RED));
                       }
+
+                      // Show live second-by-second countdown on the Action Bar when holding a temporary Sin item
+                      ItemStack displayItem = getTimedItem(pInv.getItemInMainHand());
+                      if (displayItem == null) {
+                          displayItem = getTimedItem(pInv.getItemInOffHand());
+                      }
+                      if (displayItem != null) {
+                          ItemMeta meta = displayItem.getItemMeta();
+                          Long expiresAt = meta.getPersistentDataContainer().get(keyExpiresAt, PersistentDataType.LONG);
+                          if (expiresAt != null && now < expiresAt) {
+                              String label = meta.hasDisplayName()
+                                      ? PlainTextComponentSerializer.plainText().serialize(meta.displayName())
+                                      : "Sin Item";
+                              p.sendActionBar(Component.text("✦ " + label + " ", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD)
+                                      .append(Component.text("• Time Left: ", NamedTextColor.GRAY).decoration(TextDecoration.BOLD, false))
+                                      .append(Component.text(formatRemaining(expiresAt), NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD)));
+                          }
+                      }
                   }
               }
 
-              private boolean checkAndUpdateInventory(Inventory inv, long now) {
+              private ItemStack getTimedItem(ItemStack item) {
+                  if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
+                  if (item.getItemMeta().getPersistentDataContainer().has(keyExpiresAt, PersistentDataType.LONG)) {
+                      return item;
+                  }
+                  return null;
+              }
+
+              private boolean checkAndUpdateInventory(Inventory inv, long now, int heldSlot, boolean protectEquippedSlots) {
                   boolean broke = false;
                   for (int i = 0; i < inv.getSize(); i++) {
                       ItemStack item = inv.getItem(i);
@@ -916,7 +974,15 @@ jobs:
                       if (now >= expiresAt) {
                           inv.setItem(i, null);
                           broke = true;
-                      } else if (meta.hasLore()) {
+                          continue;
+                      }
+
+                      // Never mutate ItemMeta on the active main-hand, off-hand, or armor slots during the 1s tick
+                      if (protectEquippedSlots && (i == heldSlot || i >= 36)) {
+                          continue;
+                      }
+
+                      if (meta.hasLore()) {
                           List<Component> lore = new ArrayList<>(meta.lore());
                           String updatedLine = "Time Left: " + formatRemaining(expiresAt);
                           boolean changed = false;
@@ -1029,6 +1095,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.5
-          path: target/StrudsSinShop-1.0.5.jar
+          name: StrudsSinShop-1.0.6
+          path: target/StrudsSinShop-1.0.6.jar
           if-no-files-found: error
