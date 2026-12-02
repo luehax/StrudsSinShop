@@ -19,10 +19,10 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.4
+          version: 1.0.5
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
-          description: Strud SMP /sinshop with Anti-Dupe Spawners, Temporary 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Crystal PvP Gear, and /buysins Store
+          description: Strud SMP /sinshop with Anti-Dupe Spawners, Live-Timer 3x3x2 Sin Pickaxe, Auto-Sell Sin Axe, Sin Elytra, Sinner Gear, and /buysins Store
           softdepend: [StrudSMPCore, StrudEconomy, DonutEconomy, StrudsSpawners]
           commands:
             sinshop:
@@ -82,7 +82,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.4</version>
+              <version>1.0.5</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -148,6 +148,7 @@ jobs:
           import org.bukkit.event.block.BlockBreakEvent;
           import org.bukkit.event.inventory.InventoryClickEvent;
           import org.bukkit.event.inventory.InventoryDragEvent;
+          import org.bukkit.event.inventory.InventoryOpenEvent;
           import org.bukkit.event.player.PlayerCommandPreprocessEvent;
           import org.bukkit.event.player.PlayerCommandSendEvent;
           import org.bukkit.inventory.DoubleChestInventory;
@@ -173,7 +174,6 @@ jobs:
 
               private NamespacedKey keyToolType;
               private NamespacedKey keyExpiresAt;
-              private NamespacedKey keyShopId;
               private NamespacedKey keySpawnerMob;
               private NamespacedKey keyStoreUrl;
 
@@ -219,8 +219,6 @@ jobs:
                   saveDefaultConfig();
                   keyToolType = new NamespacedKey(this, "sin_tool_type");
                   keyExpiresAt = new NamespacedKey(this, "sin_expires_at");
-                  keyShopId = new NamespacedKey(this, "sin_shop_item_id");
-                  // Matches StrudsSpawners v1.1.1 signed PDC key ("strudsspawners:spawner_mob_type")
                   keySpawnerMob = new NamespacedKey("strudsspawners", "spawner_mob_type");
                   keyStoreUrl = new NamespacedKey(this, "sin_store_url");
 
@@ -231,11 +229,44 @@ jobs:
                   }
                   getServer().getPluginManager().registerEvents(this, this);
 
-                  Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 100L, 200L);
-                  getLogger().info("StrudsSinShop v1.0.4 enabled! Synced with StrudsSpawners v1.1.1.");
+                  // Live 1-second timer tick across player inventories, Ender Chests, and open containers
+                  Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
+                  getLogger().info("StrudsSinShop v1.0.5 enabled! Live 1s expiry timer active across inventories, chests & /ah.");
               }
 
-              // Hide /shardshop and old namespaced sinshop commands from tab-complete
+              // Public helper API used by StrudEconomy (/ah) to keep listings updated & remove expired items
+              public boolean isExpiredItem(ItemStack item) {
+                  if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
+                  Long expiresAt = item.getItemMeta().getPersistentDataContainer().get(keyExpiresAt, PersistentDataType.LONG);
+                  return expiresAt != null && System.currentTimeMillis() >= expiresAt;
+              }
+
+              public boolean refreshItemTimer(ItemStack item) {
+                  if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
+                  ItemMeta meta = item.getItemMeta();
+                  Long expiresAt = meta.getPersistentDataContainer().get(keyExpiresAt, PersistentDataType.LONG);
+                  if (expiresAt == null) return false;
+                  if (System.currentTimeMillis() >= expiresAt) return false;
+
+                  List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                  String updatedLine = "Time Left: " + formatRemaining(expiresAt);
+                  boolean found = false;
+                  for (int l = 0; l < lore.size(); l++) {
+                      String plain = PlainTextComponentSerializer.plainText().serialize(lore.get(l));
+                      if (plain.startsWith("Time Left:")) {
+                          lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                          found = true;
+                          break;
+                      }
+                  }
+                  if (!found) {
+                      lore.add(Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                  }
+                  meta.lore(lore);
+                  item.setItemMeta(meta);
+                  return true;
+              }
+
               @EventHandler(priority = EventPriority.HIGHEST)
               public void onCommandSend(PlayerCommandSendEvent event) {
                   event.getCommands().removeIf(cmd -> {
@@ -246,7 +277,6 @@ jobs:
                   });
               }
 
-              // Block /shardshop completely and route /sinshop to the new Sin Shop menu
               @EventHandler(priority = EventPriority.LOWEST)
               public void onSinShopCommandOverride(PlayerCommandPreprocessEvent event) {
                   String msg = event.getMessage().trim().toLowerCase(Locale.ROOT);
@@ -514,7 +544,7 @@ jobs:
                   meta.lore(List.of(
                           Component.text("Mines a 3x3 area, 2 blocks deep (3x3x2)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                           Component.text("Temporary Item: 12h 59m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("Time Left: " + (preview ? "12h 59m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                          Component.text("Time Left: " + (preview ? "12h 59m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                   ));
                   item.setItemMeta(meta);
                   return item;
@@ -536,7 +566,7 @@ jobs:
                           Component.text("Hit/break a chest to auto-sell all contents", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                           Component.text("without breaking the chest itself!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                           Component.text("Temporary Item: 12h 59m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("Time Left: " + (preview ? "12h 59m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                          Component.text("Time Left: " + (preview ? "12h 59m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                   ));
                   item.setItemMeta(meta);
                   return item;
@@ -555,7 +585,7 @@ jobs:
 
                   meta.lore(List.of(
                           Component.text("Temporary Wings: 6h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("Time Left: " + (preview ? "6h 0m" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                          Component.text("Time Left: " + (preview ? "6h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                   ));
                   item.setItemMeta(meta);
                   return item;
@@ -610,7 +640,6 @@ jobs:
                           Component.text("Shift + Right-Click to stack with matching spawners", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                           Component.text("Mine with Silk Touch to pick back up", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
                   ));
-                  // Sets strudsspawners:spawner_mob_type so StrudsSpawners v1.1.1 recognizes it as a legit spawner
                   meta.getPersistentDataContainer().set(keySpawnerMob, PersistentDataType.STRING, mob.name());
                   if (meta instanceof BlockStateMeta bsm && bsm.getBlockState() instanceof CreatureSpawner cs) {
                       cs.setSpawnedType(mob);
@@ -849,7 +878,13 @@ jobs:
                   }
               }
 
-              // ==================== TEMPORARY ITEM EXPIRATION & LORE TIMER ====================
+              // ==================== LIVE 1-SECOND EXPIRATION & LORE TIMER ====================
+
+              @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+              public void onContainerOpen(InventoryOpenEvent event) {
+                  long now = System.currentTimeMillis();
+                  checkAndUpdateInventory(event.getInventory(), now);
+              }
 
               private void tickExpiredItems() {
                   long now = System.currentTimeMillis();
@@ -857,9 +892,13 @@ jobs:
                       boolean brokeAny = false;
                       brokeAny |= checkAndUpdateInventory(p.getInventory(), now);
                       brokeAny |= checkAndUpdateInventory(p.getEnderChest(), now);
+                      Inventory top = p.getOpenInventory().getTopInventory();
+                      if (top != null && top.getHolder() != null && !(top.getHolder() instanceof SinShopHolder)) {
+                          brokeAny |= checkAndUpdateInventory(top, now);
+                      }
                       if (brokeAny) {
                           p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 0.9f);
-                          p.sendMessage(Component.text("[SinShop] One of your temporary Sin items reached 0m and shattered!", NamedTextColor.RED));
+                          p.sendMessage(Component.text("[SinShop] One of your temporary Sin items reached 0s and shattered!", NamedTextColor.RED));
                       }
                   }
               }
@@ -880,25 +919,35 @@ jobs:
                       } else if (meta.hasLore()) {
                           List<Component> lore = new ArrayList<>(meta.lore());
                           String updatedLine = "Time Left: " + formatRemaining(expiresAt);
+                          boolean changed = false;
                           for (int l = 0; l < lore.size(); l++) {
                               String plain = PlainTextComponentSerializer.plainText().serialize(lore.get(l));
                               if (plain.startsWith("Time Left:")) {
-                                  lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                                  if (!plain.equals(updatedLine)) {
+                                      lore.set(l, Component.text(updatedLine, NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                                      changed = true;
+                                  }
                               }
                           }
-                          meta.lore(lore);
-                          item.setItemMeta(meta);
+                          if (changed) {
+                              meta.lore(lore);
+                              item.setItemMeta(meta);
+                          }
                       }
                   }
                   return broke;
               }
 
               private String formatRemaining(long expiresAt) {
-                  long diff = Math.max(0, expiresAt - System.currentTimeMillis());
-                  long totalMinutes = diff / 60_000L;
-                  long hours = totalMinutes / 60L;
-                  long mins = totalMinutes % 60L;
-                  return hours + "h " + mins + "m";
+                  long diff = Math.max(0L, expiresAt - System.currentTimeMillis());
+                  long totalSeconds = diff / 1000L;
+                  long hours = totalSeconds / 3600L;
+                  long mins = (totalSeconds % 3600L) / 60L;
+                  long secs = totalSeconds % 60L;
+                  if (hours > 0) {
+                      return String.format("%dh %dm %02ds", hours, mins, secs);
+                  }
+                  return String.format("%dm %02ds", mins, secs);
               }
 
               // ==================== STRUDSMPCORE SINS BRIDGE ====================
@@ -980,6 +1029,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.4
-          path: target/StrudsSinShop-1.0.4.jar
+          name: StrudsSinShop-1.0.5
+          path: target/StrudsSinShop-1.0.5.jar
           if-no-files-found: error
