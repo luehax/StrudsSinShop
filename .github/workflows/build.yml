@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.10
+          version: 1.1.0
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -73,6 +73,13 @@ jobs:
               sins: "27,500 Sins"
               bonus: "Includes +7,500 Bonus Sins — 37.5% Extra!"
               url: ""
+          ranks:
+            sin:
+              url: ""
+            sinner:
+              url: ""
+            sinning:
+              url: ""
           EOF
 
           cat << 'EOF' > pom.xml
@@ -82,7 +89,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.10</version>
+              <version>1.1.0</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -194,7 +201,7 @@ jobs:
               private static final TextColor DARK_PINK = TextColor.color(0xD63384);
               private static final TextColor DARK_PURPLE = TextColor.color(0x6F42C1);
 
-              private enum MenuType { MAIN, SPAWNERS, TOOLS, POTIONS, BUY_SINS }
+              private enum MenuType { MAIN, SPAWNERS, TOOLS, POTIONS, RANKS, BUY_SINS }
 
               private static final class SinShopHolder implements InventoryHolder {
                   final MenuType type;
@@ -241,7 +248,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.0.10 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.0 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               // Public helper API used by StrudEconomy (/ah) to keep listings updated & remove expired items
@@ -424,6 +431,17 @@ jobs:
                   inv.setItem(22, potionCatIcon);
                   holder.slotActions.put(22, "cat_potions");
 
+                  // New Sin Ranks category (Slot 24)
+                  inv.setItem(24, icon(Material.AMETHYST_CLUSTER, "Sin Ranks", NamedTextColor.LIGHT_PURPLE,
+                          List.of(
+                                  Component.text("• [🐍 SIN] — $5/mo (2x Sins, 20 Homes, 30 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [🐍🐍 SINNER] — $10/mo (4x Sins, 50 Homes, 50 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [🗡🐍 SINNING] — $20/mo (8x Sins, 90 Homes, 100 AH)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                                  Component.empty(),
+                                  Component.text("Click to view Monthly Sin Ranks", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                          )));
+                  holder.slotActions.put(24, "cat_ranks");
+
                   p.openInventory(inv);
               }
 
@@ -476,6 +494,80 @@ jobs:
                           holder.slotActions.put(slot, "open_store_url");
                       }
                   }
+
+                  inv.setItem(22, icon(Material.ARROW, "Back to Sin Shop", NamedTextColor.YELLOW, List.of()));
+                  holder.slotActions.put(22, "back_main");
+                  p.openInventory(inv);
+              }
+
+
+              public void openRanksMenu(Player p) {
+                  SinShopHolder holder = new SinShopHolder(MenuType.RANKS);
+                  Inventory inv = Bukkit.createInventory(holder, 27, Component.text("Sin Shop - Monthly Ranks", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD));
+                  holder.inv = inv;
+
+                  ItemStack filler = pane(Material.PURPLE_STAINED_GLASS_PANE);
+                  for (int i = 0; i < 27; i++) inv.setItem(i, filler);
+
+                  long sins = getSins(p.getUniqueId());
+                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
+                          List.of(Component.text("Upgrade your rank for massive Sin multipliers, Homes & /ah slots!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))));
+
+                  String defaultUrl = getConfig().getString("store-url", "https://strudsmp.tebex.io");
+
+                  String sinUrl = getConfig().getString("ranks.sin.url", "");
+                  if (sinUrl == null || sinUrl.isBlank()) sinUrl = defaultUrl;
+                  ItemStack sinItem = icon(Material.AMETHYST_SHARD, "[🐍 SIN] Rank — $5/mo", NamedTextColor.LIGHT_PURPLE, List.of(
+                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$5.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("• 2x Sin Production (4 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 20 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 30 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• Exclusive [🐍 SIN] Prefix", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("Click to get your checkout link in chat!", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  ItemMeta sinMeta = sinItem.getItemMeta();
+                  sinMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinUrl);
+                  sinItem.setItemMeta(sinMeta);
+                  inv.setItem(11, sinItem);
+                  holder.slotActions.put(11, "open_store_url");
+
+                  String sinnerUrl = getConfig().getString("ranks.sinner.url", "");
+                  if (sinnerUrl == null || sinnerUrl.isBlank()) sinnerUrl = defaultUrl;
+                  ItemStack sinnerItem = icon(Material.AMETHYST_CLUSTER, "[🐍🐍 SINNER] Rank — $10/mo", NamedTextColor.DARK_PURPLE, List.of(
+                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$10.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("• 4x Sin Production (8 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 50 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 50 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• Exclusive [🐍🐍 SINNER] Prefix", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("Click to get your checkout link in chat!", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  ItemMeta sinnerMeta = sinnerItem.getItemMeta();
+                  sinnerMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinnerUrl);
+                  sinnerItem.setItemMeta(sinnerMeta);
+                  inv.setItem(13, sinnerItem);
+                  holder.slotActions.put(13, "open_store_url");
+
+                  String sinningUrl = getConfig().getString("ranks.sinning.url", "");
+                  if (sinningUrl == null || sinningUrl.isBlank()) sinningUrl = defaultUrl;
+                  ItemStack sinningItem = icon(Material.NETHERITE_SWORD, "[🗡🐍 SINNING] Rank — $20/mo", NamedTextColor.GOLD, List.of(
+                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$20.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("• 8x Sin Production (16 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 90 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 100 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• Exclusive [🗡🐍 SINNING] Prefix", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("Click to get your checkout link in chat!", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  ItemMeta sinningMeta = sinningItem.getItemMeta();
+                  sinningMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinningUrl);
+                  sinningItem.setItemMeta(sinningMeta);
+                  inv.setItem(15, sinningItem);
+                  holder.slotActions.put(15, "open_store_url");
 
                   inv.setItem(22, icon(Material.ARROW, "Back to Sin Shop", NamedTextColor.YELLOW, List.of()));
                   holder.slotActions.put(22, "back_main");
@@ -881,6 +973,7 @@ jobs:
                       case "cat_buysins" -> Bukkit.getScheduler().runTask(this, () -> openBuySinsMenu(p));
                       case "cat_tools" -> Bukkit.getScheduler().runTask(this, () -> openToolsMenu(p));
                       case "cat_potions" -> Bukkit.getScheduler().runTask(this, () -> openPotionsMenu(p));
+                      case "cat_ranks" -> Bukkit.getScheduler().runTask(this, () -> openRanksMenu(p));
                       case "back_main" -> Bukkit.getScheduler().runTask(this, () -> openMainMenu(p));
                       case "open_store_url" -> {
                           ItemStack clicked = e.getCurrentItem();
@@ -1371,6 +1464,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.10
-          path: target/StrudsSinShop-1.0.10.jar
+          name: StrudsSinShop-1.1.0
+          path: target/StrudsSinShop-1.1.0.jar
           if-no-files-found: error
