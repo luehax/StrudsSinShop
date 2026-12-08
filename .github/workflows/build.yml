@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.0
+          version: 1.1.1
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -80,6 +80,8 @@ jobs:
               url: ""
             sinning:
               url: ""
+            immoral:
+              url: ""
           EOF
 
           cat << 'EOF' > pom.xml
@@ -89,7 +91,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.0</version>
+              <version>1.1.1</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -248,7 +250,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.0 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.1 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               // Public helper API used by StrudEconomy (/ah) to keep listings updated & remove expired items
@@ -435,8 +437,9 @@ jobs:
                   inv.setItem(24, icon(Material.AMETHYST_CLUSTER, "Sin Ranks", NamedTextColor.LIGHT_PURPLE,
                           List.of(
                                   Component.text("• [🐍 SIN] — $5/mo (2x Sins, 20 Homes, 30 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                                  Component.text("• [🐍🐍 SINNER] — $10/mo (4x Sins, 50 Homes, 50 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                                  Component.text("• [🗡🐍 SINNING] — $20/mo (8x Sins, 90 Homes, 100 AH)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [🐍🐍 SINNER] — $10/mo (3x Sins, 50 Homes, 50 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [🗡🐍 SINNING] — $20/mo (4x Sins, 90 Homes, 100 AH)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [😈 IMMORAL] — $50/mo (8x Sins, 150 Homes, 200 AH + 5K Sins)", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                                   Component.empty(),
                                   Component.text("Click to view Monthly Sin Ranks", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
                           )));
@@ -530,15 +533,15 @@ jobs:
                   ItemMeta sinMeta = sinItem.getItemMeta();
                   sinMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinUrl);
                   sinItem.setItemMeta(sinMeta);
-                  inv.setItem(11, sinItem);
-                  holder.slotActions.put(11, "open_store_url");
+                  inv.setItem(10, sinItem);
+                  holder.slotActions.put(10, "open_store_url");
 
                   String sinnerUrl = getConfig().getString("ranks.sinner.url", "");
                   if (sinnerUrl == null || sinnerUrl.isBlank()) sinnerUrl = defaultUrl;
                   ItemStack sinnerItem = icon(Material.AMETHYST_CLUSTER, "[🐍🐍 SINNER] Rank — $10/mo", NamedTextColor.DARK_PURPLE, List.of(
                           Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$10.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
                           Component.empty(),
-                          Component.text("• 4x Sin Production (8 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 3x Sin Production (6 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
                           Component.text("• 50 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                           Component.text("• 50 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                           Component.text("• Exclusive [🐍🐍 SINNER] Prefix", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
@@ -548,15 +551,15 @@ jobs:
                   ItemMeta sinnerMeta = sinnerItem.getItemMeta();
                   sinnerMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinnerUrl);
                   sinnerItem.setItemMeta(sinnerMeta);
-                  inv.setItem(13, sinnerItem);
-                  holder.slotActions.put(13, "open_store_url");
+                  inv.setItem(12, sinnerItem);
+                  holder.slotActions.put(12, "open_store_url");
 
                   String sinningUrl = getConfig().getString("ranks.sinning.url", "");
                   if (sinningUrl == null || sinningUrl.isBlank()) sinningUrl = defaultUrl;
                   ItemStack sinningItem = icon(Material.NETHERITE_SWORD, "[🗡🐍 SINNING] Rank — $20/mo", NamedTextColor.GOLD, List.of(
                           Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$20.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
                           Component.empty(),
-                          Component.text("• 8x Sin Production (16 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 4x Sin Production (8 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
                           Component.text("• 90 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                           Component.text("• 100 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                           Component.text("• Exclusive [🗡🐍 SINNING] Prefix", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
@@ -566,8 +569,27 @@ jobs:
                   ItemMeta sinningMeta = sinningItem.getItemMeta();
                   sinningMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, sinningUrl);
                   sinningItem.setItemMeta(sinningMeta);
-                  inv.setItem(15, sinningItem);
-                  holder.slotActions.put(15, "open_store_url");
+                  inv.setItem(14, sinningItem);
+                  holder.slotActions.put(14, "open_store_url");
+
+                  String immoralUrl = getConfig().getString("ranks.immoral.url", "");
+                  if (immoralUrl == null || immoralUrl.isBlank()) immoralUrl = defaultUrl;
+                  ItemStack immoralItem = icon(Material.NETHER_STAR, "[😈 IMMORAL] Rank — $50/mo", NamedTextColor.RED, List.of(
+                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$50.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("• +5,000 Bonus Sins upon purchase!", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 8x Sin Production (16 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 150 Homes Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• 200 /ah Listings Limit", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• Exclusive [😈 IMMORAL] Prefix", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.empty(),
+                          Component.text("Click to get your checkout link in chat!", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  ItemMeta immoralMeta = immoralItem.getItemMeta();
+                  immoralMeta.getPersistentDataContainer().set(keyStoreUrl, PersistentDataType.STRING, immoralUrl);
+                  immoralItem.setItemMeta(immoralMeta);
+                  inv.setItem(16, immoralItem);
+                  holder.slotActions.put(16, "open_store_url");
 
                   inv.setItem(22, icon(Material.ARROW, "Back to Sin Shop", NamedTextColor.YELLOW, List.of()));
                   holder.slotActions.put(22, "back_main");
@@ -1464,6 +1486,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.0
-          path: target/StrudsSinShop-1.1.0.jar
+          name: StrudsSinShop-1.1.1
+          path: target/StrudsSinShop-1.1.1.jar
           if-no-files-found: error
