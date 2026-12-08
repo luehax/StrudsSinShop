@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.0.7
+          version: 1.0.10
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -82,7 +82,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.0.7</version>
+              <version>1.0.10</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -241,7 +241,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.0.7 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.0.10 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               // Public helper API used by StrudEconomy (/ah) to keep listings updated & remove expired items
@@ -402,7 +402,7 @@ jobs:
                           List.of(
                                   Component.text("• Sin & Sinner Pickaxes (3x3x2 Fortune/Silk)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.text("• Sin Axe (Auto-Sell) & Sinner Axe (Tree-Breaker)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                                  Component.text("• Full Sinner Set + Permanent Maxed Tools", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• Full Sinner Set + Maxed Tools", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.text("• Totems & Crystal PvP Supplies", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.empty(),
                                   Component.text("Click to open Tools & Gear", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
@@ -414,7 +414,7 @@ jobs:
                   ItemMeta pMeta = potionCatIcon.getItemMeta();
                   pMeta.displayName(Component.text("Sin Potions", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   pMeta.lore(List.of(
-                          Component.text("• Exclusive Haste I, II & III Potions", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
+                          Component.text("• Exclusive Haste I, II, III & IV Potions", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
                           Component.text("• Custom PvP & Combat Brews", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                           Component.empty(),
                           Component.text("Click to open Sin Potions", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
@@ -528,10 +528,11 @@ jobs:
                   long sins = getSins(p.getUniqueId());
                   inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE, List.of()));
 
-                  // Row 2: Exclusive Haste Potions (Slots 11, 13, 15)
-                  addShopDisplay(inv, holder, 11, createHastePotion(1), 50, sins, "buy_pot_haste_1");
-                  addShopDisplay(inv, holder, 13, createHastePotion(2), 100, sins, "buy_pot_haste_2");
-                  addShopDisplay(inv, holder, 15, createHastePotion(3), 150, sins, "buy_pot_haste_3");
+                  // Row 2: Exclusive Haste Potions (Slots 10, 12, 14, 16)
+                  addShopDisplay(inv, holder, 10, createHastePotion(1), 50, sins, "buy_pot_haste_1");
+                  addShopDisplay(inv, holder, 12, createHastePotion(2), 100, sins, "buy_pot_haste_2");
+                  addShopDisplay(inv, holder, 14, createHastePotion(3), 150, sins, "buy_pot_haste_3");
+                  addShopDisplay(inv, holder, 16, createHastePotion(4), 300, sins, "buy_pot_haste_4");
 
                   // Row 3: Custom PvP & Utility Potions (All 100 Sins)
                   addShopDisplay(inv, holder, 19, createPvpPotion("Sin Strength II", Color.fromRGB(160, 20, 20),
@@ -543,7 +544,7 @@ jobs:
                   addShopDisplay(inv, holder, 22, createPvpPotion("Sin Regeneration II", Color.fromRGB(255, 95, 175),
                           List.of(new PotionEffect(PotionEffectType.REGENERATION, 20 * 90, 1)), "1:30 of Regeneration II"), 100, sins, "buy_pot_regen");
                   addShopDisplay(inv, holder, 23, createPvpPotion("Sin Turtle Master", Color.fromRGB(120, 80, 160),
-                          List.of(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 45, 2), new PotionEffect(PotionEffectType.SLOWNESS, 20 * 45, 2)), "0:45 of Resistance III (Tank Brew)"), 100, sins, "buy_pot_turtle");
+                          List.of(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 45, 2), new PotionEffect(PotionEffectType.SLOWNESS, 20 * 45, 2)), "0:45 of Resistance III (Tank Brew)", true), 100, sins, "buy_pot_turtle");
                   addShopDisplay(inv, holder, 24, createPvpPotion("Sin Invisibility", Color.fromRGB(210, 215, 225),
                           List.of(new PotionEffect(PotionEffectType.INVISIBILITY, 20 * 300, 0)), "5:00 of Invisibility for raids"), 100, sins, "buy_pot_invis");
                   addShopDisplay(inv, holder, 25, createPvpPotion("Sin Combat Brew", Color.fromRGB(185, 30, 185),
@@ -583,10 +584,10 @@ jobs:
 
                   // Row 4: Crystal PvP Supplies (Slots 29-33)
                   addShopDisplay(inv, holder, 29, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), 15, sins, "buy_sin_totem");
-                  addShopDisplay(inv, holder, 30, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply (x64)"), 50, sins, "buy_sin_obsidian");
-                  addShopDisplay(inv, holder, 31, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply (x64)"), 50, sins, "buy_sin_crystals");
-                  addShopDisplay(inv, holder, 32, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply (x64)"), 50, sins, "buy_sin_anchor");
-                  addShopDisplay(inv, holder, 33, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply (x64)"), 50, sins, "buy_sin_glowstone");
+                  addShopDisplay(inv, holder, 30, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_obsidian");
+                  addShopDisplay(inv, holder, 31, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_crystals");
+                  addShopDisplay(inv, holder, 32, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_anchor");
+                  addShopDisplay(inv, holder, 33, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_glowstone");
 
                   inv.setItem(49, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
                   holder.slotActions.put(49, "back_main");
@@ -614,12 +615,14 @@ jobs:
                   String roman = switch (tier) {
                       case 1 -> "I";
                       case 2 -> "II";
-                      default -> "III";
+                      case 3 -> "III";
+                      default -> "IV";
                   };
                   Color color = switch (tier) {
                       case 1 -> Color.fromRGB(255, 225, 90);
                       case 2 -> Color.fromRGB(255, 185, 30);
-                      default -> Color.fromRGB(255, 130, 0);
+                      case 3 -> Color.fromRGB(255, 130, 0);
+                      default -> Color.fromRGB(235, 65, 0);
                   };
                   ItemStack item = new ItemStack(Material.POTION);
                   PotionMeta meta = (PotionMeta) item.getItemMeta();
@@ -635,7 +638,11 @@ jobs:
               }
 
               private ItemStack createPvpPotion(String name, Color color, List<PotionEffect> effects, String description) {
-                  ItemStack item = new ItemStack(Material.POTION);
+                  return createPvpPotion(name, color, effects, description, true);
+              }
+
+              private ItemStack createPvpPotion(String name, Color color, List<PotionEffect> effects, String description, boolean splash) {
+                  ItemStack item = new ItemStack(splash ? Material.SPLASH_POTION : Material.POTION);
                   PotionMeta meta = (PotionMeta) item.getItemMeta();
                   meta.displayName(Component.text(name, NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.setColor(color);
@@ -817,7 +824,7 @@ jobs:
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   meta.addEnchant(Enchantment.MENDING, 1, true);
                   meta.lore(List.of(
-                          Component.text("Sinner Set • Permanent Maxed Tool", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                          Component.text("Sinner Set", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                   ));
                   item.setItemMeta(meta);
                   return item;
@@ -832,7 +839,7 @@ jobs:
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   meta.addEnchant(Enchantment.MENDING, 1, true);
                   meta.lore(List.of(
-                          Component.text("Sinner Set • Permanent Maxed Tool", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                          Component.text("Sinner Set", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                   ));
                   item.setItemMeta(meta);
                   return item;
@@ -907,14 +914,15 @@ jobs:
                       case "buy_perm_sinner_axe" -> purchase(p, 650, createPermanentSinnerAxe(), "Sinner Set Axe", MenuType.TOOLS);
                       // Crystal PvP Supplies
                       case "buy_sin_totem" -> purchase(p, 15, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), "Sin Totem", MenuType.TOOLS);
-                      case "buy_sin_obsidian" -> purchase(p, 50, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply (x64)"), "64x Sin Obsidian", MenuType.TOOLS);
-                      case "buy_sin_crystals" -> purchase(p, 50, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply (x64)"), "64x Sin Crystals", MenuType.TOOLS);
-                      case "buy_sin_anchor" -> purchase(p, 50, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply (x64)"), "64x Sin Anchor", MenuType.TOOLS);
-                      case "buy_sin_glowstone" -> purchase(p, 50, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply (x64)"), "64x Sin Glowstone", MenuType.TOOLS);
+                      case "buy_sin_obsidian" -> purchase(p, 50, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Obsidian", MenuType.TOOLS);
+                      case "buy_sin_crystals" -> purchase(p, 50, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Crystals", MenuType.TOOLS);
+                      case "buy_sin_anchor" -> purchase(p, 50, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Anchor", MenuType.TOOLS);
+                      case "buy_sin_glowstone" -> purchase(p, 50, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Glowstone", MenuType.TOOLS);
                       // Potions
                       case "buy_pot_haste_1" -> purchase(p, 50, createHastePotion(1), "Sin Haste I Potion", MenuType.POTIONS);
                       case "buy_pot_haste_2" -> purchase(p, 100, createHastePotion(2), "Sin Haste II Potion", MenuType.POTIONS);
                       case "buy_pot_haste_3" -> purchase(p, 150, createHastePotion(3), "Sin Haste III Potion", MenuType.POTIONS);
+                      case "buy_pot_haste_4" -> purchase(p, 300, createHastePotion(4), "Sin Haste IV Potion", MenuType.POTIONS);
                       case "buy_pot_strength" -> purchase(p, 100, createPvpPotion("Sin Strength II", Color.fromRGB(160, 20, 20),
                               List.of(new PotionEffect(PotionEffectType.STRENGTH, 20 * 240, 1)), "4:00 of Strength II for PvP"), "Sin Strength II", MenuType.POTIONS);
                       case "buy_pot_speed" -> purchase(p, 100, createPvpPotion("Sin Speed II", Color.fromRGB(110, 200, 255),
@@ -924,7 +932,7 @@ jobs:
                       case "buy_pot_regen" -> purchase(p, 100, createPvpPotion("Sin Regeneration II", Color.fromRGB(255, 95, 175),
                               List.of(new PotionEffect(PotionEffectType.REGENERATION, 20 * 90, 1)), "1:30 of Regeneration II"), "Sin Regeneration II", MenuType.POTIONS);
                       case "buy_pot_turtle" -> purchase(p, 100, createPvpPotion("Sin Turtle Master", Color.fromRGB(120, 80, 160),
-                              List.of(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 45, 2), new PotionEffect(PotionEffectType.SLOWNESS, 20 * 45, 2)), "0:45 of Resistance III (Tank Brew)"), "Sin Turtle Master", MenuType.POTIONS);
+                              List.of(new PotionEffect(PotionEffectType.RESISTANCE, 20 * 45, 2), new PotionEffect(PotionEffectType.SLOWNESS, 20 * 45, 2)), "0:45 of Resistance III (Tank Brew)", true), "Sin Turtle Master", MenuType.POTIONS);
                       case "buy_pot_invis" -> purchase(p, 100, createPvpPotion("Sin Invisibility", Color.fromRGB(210, 215, 225),
                               List.of(new PotionEffect(PotionEffectType.INVISIBILITY, 20 * 300, 0)), "5:00 of Invisibility for raids"), "Sin Invisibility", MenuType.POTIONS);
                       case "buy_pot_combat" -> purchase(p, 100, createPvpPotion("Sin Combat Brew", Color.fromRGB(185, 30, 185),
@@ -1363,6 +1371,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.0.7
-          path: target/StrudsSinShop-1.0.7.jar
+          name: StrudsSinShop-1.0.10
+          path: target/StrudsSinShop-1.0.10.jar
           if-no-files-found: error
