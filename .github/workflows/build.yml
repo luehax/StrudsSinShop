@@ -389,7 +389,7 @@ jobs:
 
                   long sins = getSins(p.getUniqueId());
                   inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
-                          List.of(Component.text("Earn Sins by killing players, /afk, or /buysins!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))));
+                          List.of(Component.text("Earn Sins by playing, /afk, or /buysins!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))));
 
                   inv.setItem(11, icon(Material.SPAWNER, "Spawners", NamedTextColor.GOLD,
                           List.of(
@@ -688,21 +688,22 @@ jobs:
                   addShopDisplay(inv, holder, 14, createSinnerTreeAxe(true), 1500, sins, "buy_sinner_tree_axe");
                   addShopDisplay(inv, holder, 15, createSinElytra(true), 700, sins, "buy_sin_elytra");
 
-                  // Row 3: Permanent Sinner Set Armor, Sword, & Permanent Maxed Tools (Slots 19-25, 650 Sins each)
-                  addShopDisplay(inv, holder, 19, createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false), 650, sins, "buy_sinner_helmet");
-                  addShopDisplay(inv, holder, 20, createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false), 650, sins, "buy_sinner_chestplate");
-                  addShopDisplay(inv, holder, 21, createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true), 650, sins, "buy_sinner_leggings");
-                  addShopDisplay(inv, holder, 22, createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false), 650, sins, "buy_sinner_boots");
-                  addShopDisplay(inv, holder, 23, createSinnerSword(), 650, sins, "buy_sinner_sword");
-                  addShopDisplay(inv, holder, 24, createPermanentSinnerPickaxe(), 650, sins, "buy_perm_sinner_pickaxe");
+                  // Row 3: Permanent Sinner Set Armor, Sword, & Permanent Maxed Tools (Slots 18-25, 650 Sins each)
+                  addShopDisplay(inv, holder, 18, createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false), 650, sins, "buy_sinner_helmet");
+                  addShopDisplay(inv, holder, 19, createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false), 650, sins, "buy_sinner_chestplate");
+                  addShopDisplay(inv, holder, 20, createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true), 650, sins, "buy_sinner_leggings");
+                  addShopDisplay(inv, holder, 21, createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false), 650, sins, "buy_sinner_boots");
+                  addShopDisplay(inv, holder, 22, createSinnerSword(), 650, sins, "buy_sinner_sword");
+                  addShopDisplay(inv, holder, 23, createPermanentSinnerPickaxe(), 650, sins, "buy_perm_sinner_pickaxe");
+                  addShopDisplay(inv, holder, 24, createPermanentSinnerSilkPickaxe(), 650, sins, "buy_perm_sinner_silk_pickaxe");
                   addShopDisplay(inv, holder, 25, createPermanentSinnerAxe(), 650, sins, "buy_perm_sinner_axe");
 
                   // Row 4: Crystal PvP Supplies (Slots 29-33)
-                  addShopDisplay(inv, holder, 29, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), 15, sins, "buy_sin_totem");
-                  addShopDisplay(inv, holder, 30, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_obsidian");
-                  addShopDisplay(inv, holder, 31, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_crystals");
-                  addShopDisplay(inv, holder, 32, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_anchor");
-                  addShopDisplay(inv, holder, 33, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), 50, sins, "buy_sin_glowstone");
+                  addShopDisplay(inv, holder, 29, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), 40, sins, "buy_sin_totem");
+                  addShopDisplay(inv, holder, 30, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), 60, sins, "buy_sin_obsidian");
+                  addShopDisplay(inv, holder, 31, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), 200, sins, "buy_sin_crystals");
+                  addShopDisplay(inv, holder, 32, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), 280, sins, "buy_sin_anchor");
+                  addShopDisplay(inv, holder, 33, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), 60, sins, "buy_sin_glowstone");
 
                   inv.setItem(49, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
                   holder.slotActions.put(49, "back_main");
@@ -945,6 +946,21 @@ jobs:
                   return item;
               }
 
+              private ItemStack createPermanentSinnerSilkPickaxe() {
+                  ItemStack item = new ItemStack(Material.NETHERITE_PICKAXE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sinner Set Silk Pickaxe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.SILK_TOUCH, 1, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.lore(List.of(
+                          Component.text("Sinner Set • Silk Touch", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
               private ItemStack createPermanentSinnerAxe() {
                   ItemStack item = new ItemStack(Material.NETHERITE_AXE);
                   ItemMeta meta = item.getItemMeta();
@@ -1027,13 +1043,14 @@ jobs:
                       case "buy_sinner_boots" -> purchase(p, 650, createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false), "Sin Boots", MenuType.TOOLS);
                       case "buy_sinner_sword" -> purchase(p, 650, createSinnerSword(), "Sin Sword", MenuType.TOOLS);
                       case "buy_perm_sinner_pickaxe" -> purchase(p, 650, createPermanentSinnerPickaxe(), "Sinner Set Pickaxe", MenuType.TOOLS);
+                      case "buy_perm_sinner_silk_pickaxe" -> purchase(p, 650, createPermanentSinnerSilkPickaxe(), "Sinner Set Silk Pickaxe", MenuType.TOOLS);
                       case "buy_perm_sinner_axe" -> purchase(p, 650, createPermanentSinnerAxe(), "Sinner Set Axe", MenuType.TOOLS);
                       // Crystal PvP Supplies
-                      case "buy_sin_totem" -> purchase(p, 15, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), "Sin Totem", MenuType.TOOLS);
-                      case "buy_sin_obsidian" -> purchase(p, 50, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Obsidian", MenuType.TOOLS);
-                      case "buy_sin_crystals" -> purchase(p, 50, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Crystals", MenuType.TOOLS);
-                      case "buy_sin_anchor" -> purchase(p, 50, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Anchor", MenuType.TOOLS);
-                      case "buy_sin_glowstone" -> purchase(p, 50, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Glowstone", MenuType.TOOLS);
+                      case "buy_sin_totem" -> purchase(p, 40, createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"), "Sin Totem", MenuType.TOOLS);
+                      case "buy_sin_obsidian" -> purchase(p, 60, createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Obsidian", MenuType.TOOLS);
+                      case "buy_sin_crystals" -> purchase(p, 200, createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Crystals", MenuType.TOOLS);
+                      case "buy_sin_anchor" -> purchase(p, 280, createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Anchor", MenuType.TOOLS);
+                      case "buy_sin_glowstone" -> purchase(p, 60, createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"), "64x Sin Glowstone", MenuType.TOOLS);
                       // Potions
                       case "buy_pot_haste_1" -> purchase(p, 50, createHastePotion(1), "Sin Haste I Potion", MenuType.POTIONS);
                       case "buy_pot_haste_2" -> purchase(p, 100, createHastePotion(2), "Sin Haste II Potion", MenuType.POTIONS);
@@ -1237,6 +1254,15 @@ jobs:
                       p.sendMessage(Component.text("[SinShop] StrudEconomy is not loaded!", NamedTextColor.RED));
                       return;
                   }
+                  // Hook directly into StrudEconomy's live dynamic market /sell engine (syncs with market inflation, /worth, & /orders)
+                  try {
+                      Class<?> revampCls = Class.forName(eco.getClass().getPackageName() + ".StrudOrdersAndAhRevamp", true, eco.getClass().getClassLoader());
+                      Method sellContainer = revampCls.getMethod("sellContainerForPlayer", Player.class, Inventory.class);
+                      Object handled = sellContainer.invoke(null, p, inv);
+                      if (Boolean.TRUE.equals(handled)) {
+                          return;
+                      }
+                  } catch (Throwable ignored) {}
                   try {
                       Method getPrices = eco.getClass().getMethod("getPrices");
                       Object prices = getPrices.invoke(eco);
