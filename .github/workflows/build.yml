@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.3
+          version: 1.1.4
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -91,7 +91,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.3</version>
+              <version>1.1.4</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -152,10 +152,12 @@ jobs:
           import org.bukkit.configuration.file.YamlConfiguration;
           import org.bukkit.enchantments.Enchantment;
           import org.bukkit.entity.EntityType;
+          import org.bukkit.entity.ExperienceOrb;
           import org.bukkit.entity.Player;
           import org.bukkit.event.EventHandler;
           import org.bukkit.event.EventPriority;
           import org.bukkit.event.Listener;
+          import org.bukkit.event.block.Action;
           import org.bukkit.event.block.BlockBreakEvent;
           import org.bukkit.event.inventory.InventoryClickEvent;
           import org.bukkit.event.inventory.InventoryDragEvent;
@@ -163,7 +165,9 @@ jobs:
           import org.bukkit.event.player.PlayerCommandPreprocessEvent;
           import org.bukkit.event.player.PlayerCommandSendEvent;
           import org.bukkit.event.player.PlayerDropItemEvent;
+          import org.bukkit.event.player.PlayerInteractEvent;
           import org.bukkit.event.player.PlayerItemHeldEvent;
+          import org.bukkit.event.player.PlayerQuitEvent;
           import org.bukkit.inventory.DoubleChestInventory;
           import org.bukkit.inventory.Inventory;
           import org.bukkit.inventory.InventoryHolder;
@@ -187,6 +191,7 @@ jobs:
           import java.io.IOException;
           import java.lang.reflect.Method;
           import java.util.*;
+          import java.util.concurrent.ThreadLocalRandom;
 
           public class StrudsSinShop extends JavaPlugin implements CommandExecutor, Listener {
 
@@ -197,6 +202,8 @@ jobs:
               private NamespacedKey keyStoreUrl;
 
               private final Set<UUID> active3x3Mining = new HashSet<>();
+              private record MinedFace(String world, int x, int y, int z, BlockFace face, long atMs) {}
+              private final Map<UUID, MinedFace> lastMinedFaces = new HashMap<>();
 
               private static final long OLD_DURATION_TOOL_MS = ((12L * 60L) + 59L) * 60L * 1000L; // 12h 59m (legacy)
               private static final long DURATION_TOOL_MS = 24L * 60L * 60L * 1000L;                // 24h 0m
@@ -255,7 +262,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.3 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.4 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               private boolean is24HourToolType(String toolType) {
@@ -1172,6 +1179,25 @@ jobs:
 
               // ==================== SIN PICKAXE (3x3x2), SIN AXE (AUTO-SELL), & SINNER AXE (TREE-BREAKER) ====================
 
+              @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+              public void onBlockHitFace(PlayerInteractEvent event) {
+                  if (event.getAction() != Action.LEFT_CLICK_BLOCK) return;
+                  Block b = event.getClickedBlock();
+                  BlockFace face = event.getBlockFace();
+                  if (b == null || face == null || face == BlockFace.SELF) return;
+                  lastMinedFaces.put(
+                          event.getPlayer().getUniqueId(),
+                          new MinedFace(b.getWorld().getName(), b.getX(), b.getY(), b.getZ(), face, System.currentTimeMillis())
+                  );
+              }
+
+              @EventHandler(priority = EventPriority.MONITOR)
+              public void onPlayerQuitCleanup(PlayerQuitEvent event) {
+                  UUID uid = event.getPlayer().getUniqueId();
+                  lastMinedFaces.remove(uid);
+                  active3x3Mining.remove(uid);
+              }
+
               @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
               public void onBlockBreak(BlockBreakEvent event) {
                   Player p = event.getPlayer();
@@ -1195,9 +1221,8 @@ jobs:
                       return;
                   }
 
-                  Block center = event.getBlock();
-
                   if ("AXE".equals(toolType)) {
+                      Block center = event.getBlock();
                       if (center.getState() instanceof Container container) {
                           event.setCancelled(true);
                           Inventory targetInv = container.getInventory();
@@ -1206,8 +1231,27 @@ jobs:
                           }
                           sellContainerContents(p, targetInv);
                       }
-                      return;
                   }
+              }
+
+              @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+              public void onBlockBreakAreaEffect(BlockBreakEvent event) {
+                  Player p = event.getPlayer();
+                  if (active3x3Mining.contains(p.getUniqueId())) return;
+
+                  ItemStack hand = p.getInventory().getItemInMainHand();
+                  if (hand.getType().isAir() || !hand.hasItemMeta()) return;
+
+                  ItemMeta meta = hand.getItemMeta();
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  String toolType = pdc.get(keyToolType, PersistentDataType.STRING);
+                  if (toolType == null) return;
+
+                  Long expiresAt = pdc.get(keyExpiresAt, PersistentDataType.LONG);
+                  if (expiresAt != null && System.currentTimeMillis() >= expiresAt) return;
+
+                  Block center = event.getBlock();
+                  ItemStack toolCopy = hand.clone();
 
                   if ("TREE_AXE".equals(toolType)) {
                       if (!Tag.LOGS.isTagged(center.getType())) return;
@@ -1236,21 +1280,29 @@ jobs:
                       visited.remove(center);
                       if (visited.isEmpty()) return;
 
-                      active3x3Mining.add(p.getUniqueId());
-                      try {
-                          for (Block log : visited) {
-                              if (Tag.LOGS.isTagged(log.getType())) {
-                                  p.breakBlock(log);
+                      List<Block> logsToBreak = new ArrayList<>(visited);
+                      // Defer by 1 tick so Paper completes the primary block break first (zero ServerPlayerGameMode re-entrancy)
+                      Bukkit.getScheduler().runTask(this, () -> {
+                          if (!p.isOnline()) return;
+                          active3x3Mining.add(p.getUniqueId());
+                          try {
+                              if (!center.getType().isAir() && Tag.LOGS.isTagged(center.getType())) {
+                                  center.breakNaturally(toolCopy, true);
+                                  p.sendBlockDamage(center.getLocation(), 0.0f);
                               }
+                              for (Block log : logsToBreak) {
+                                  if (!Tag.LOGS.isTagged(log.getType())) continue;
+                                  breakExtraBlockSafely(p, log, toolCopy);
+                              }
+                          } finally {
+                              active3x3Mining.remove(p.getUniqueId());
                           }
-                      } finally {
-                          active3x3Mining.remove(p.getUniqueId());
-                      }
+                      });
                       return;
                   }
 
                   if ("PICKAXE".equals(toolType)) {
-                      BlockFace facing = getFacingDirection(p);
+                      BlockFace facing = resolveMiningDepthFace(p, center);
                       Vector depthVec = new Vector(facing.getModX(), facing.getModY(), facing.getModZ());
                       Vector rightVec;
                       Vector upVec;
@@ -1262,41 +1314,110 @@ jobs:
                           rightVec = depthVec.clone().crossProduct(upVec).normalize();
                       }
 
-                      int damageBefore = (meta instanceof Damageable dmg) ? dmg.getDamage() : -1;
-
-                      active3x3Mining.add(p.getUniqueId());
-                      try {
-                          for (int d = 0; d < 2; d++) {
-                              for (int r = -1; r <= 1; r++) {
-                                  for (int u = -1; u <= 1; u++) {
-                                      if (d == 0 && r == 0 && u == 0) continue;
-                                      int dx = (int) Math.round(depthVec.getX() * d + rightVec.getX() * r + upVec.getX() * u);
-                                      int dy = (int) Math.round(depthVec.getY() * d + rightVec.getY() * r + upVec.getY() * u);
-                                      int dz = (int) Math.round(depthVec.getZ() * d + rightVec.getZ() * r + upVec.getZ() * u);
-
-                                      Block target = center.getRelative(dx, dy, dz);
-                                      Material mat = target.getType();
-                                      if (mat.isAir() || mat == Material.BEDROCK || mat == Material.BARRIER
-                                              || mat == Material.END_PORTAL_FRAME || mat == Material.SPAWNER
-                                              || target.getState() instanceof Container) {
-                                          continue;
-                                      }
-                                      if (target.getDrops(hand, p).isEmpty() && mat.getHardness() < 0) continue;
-                                      p.breakBlock(target);
+                      List<Block> targets = new ArrayList<>(17);
+                      for (int d = 0; d < 2; d++) {
+                          for (int r = -1; r <= 1; r++) {
+                              for (int u = -1; u <= 1; u++) {
+                                  if (d == 0 && r == 0 && u == 0) continue;
+                                  int dx = (int) Math.round(depthVec.getX() * d + rightVec.getX() * r + upVec.getX() * u);
+                                  int dy = (int) Math.round(depthVec.getY() * d + rightVec.getY() * r + upVec.getY() * u);
+                                  int dz = (int) Math.round(depthVec.getZ() * d + rightVec.getZ() * r + upVec.getZ() * u);
+                                  Block target = center.getRelative(dx, dy, dz);
+                                  if (isBreakableBySinPickaxe(target)) {
+                                      targets.add(target);
                                   }
                               }
                           }
-                      } finally {
-                          active3x3Mining.remove(p.getUniqueId());
-                          if (damageBefore >= 0) {
-                              ItemStack afterHand = p.getInventory().getItemInMainHand();
-                              if (!afterHand.getType().isAir() && afterHand.hasItemMeta() && afterHand.getItemMeta() instanceof Damageable afterDmg) {
-                                  afterDmg.setDamage(damageBefore);
-                                  afterHand.setItemMeta(afterDmg);
+                      }
+
+                      // Run on next tick AFTER Paper finishes breaking the center block cleanly (no re-entrant destroyBlock, no held-item slot reset!)
+                      Bukkit.getScheduler().runTask(this, () -> {
+                          if (!p.isOnline()) return;
+                          active3x3Mining.add(p.getUniqueId());
+                          try {
+                              // Safety net: ensure the center block that was mined is completely gone & has no stuck crack overlay
+                              if (!center.getType().isAir() && isBreakableBySinPickaxe(center)) {
+                                  center.breakNaturally(toolCopy, true);
                               }
+                              p.sendBlockDamage(center.getLocation(), 0.0f);
+
+                              for (Block target : targets) {
+                                  if (!isBreakableBySinPickaxe(target)) continue;
+                                  breakExtraBlockSafely(p, target, toolCopy);
+                              }
+                          } finally {
+                              active3x3Mining.remove(p.getUniqueId());
                           }
+                      });
+                  }
+              }
+
+              private boolean isBreakableBySinPickaxe(Block target) {
+                  if (target == null) return false;
+                  Material mat = target.getType();
+                  if (mat.isAir() || mat == Material.WATER || mat == Material.LAVA
+                          || mat == Material.BEDROCK || mat == Material.BARRIER
+                          || mat == Material.END_PORTAL_FRAME || mat == Material.END_PORTAL
+                          || mat == Material.NETHER_PORTAL || mat == Material.SPAWNER
+                          || mat == Material.TRIAL_SPAWNER || mat == Material.VAULT
+                          || mat == Material.COMMAND_BLOCK || mat == Material.CHAIN_COMMAND_BLOCK
+                          || mat == Material.REPEATING_COMMAND_BLOCK || mat == Material.STRUCTURE_BLOCK
+                          || mat == Material.JIGSAW || mat == Material.LIGHT
+                          || mat.getHardness() < 0.0f
+                          || target.getState() instanceof Container) {
+                      return false;
+                  }
+                  return true;
+              }
+
+              private void breakExtraBlockSafely(Player p, Block target, ItemStack toolCopy) {
+                  Material mat = target.getType();
+                  BlockBreakEvent subEvent = new BlockBreakEvent(target, p);
+                  subEvent.setExpToDrop(getVanillaBlockExp(mat, toolCopy));
+                  Bukkit.getPluginManager().callEvent(subEvent);
+                  if (subEvent.isCancelled()) return;
+
+                  if (subEvent.isDropItems()) {
+                      target.breakNaturally(toolCopy, true);
+                  } else {
+                      target.setType(Material.AIR, true);
+                  }
+
+                  int exp = subEvent.getExpToDrop();
+                  if (exp > 0) {
+                      target.getWorld().spawn(target.getLocation().add(0.5, 0.5, 0.5), ExperienceOrb.class, orb -> orb.setExperience(exp));
+                  }
+              }
+
+              private int getVanillaBlockExp(Material mat, ItemStack tool) {
+                  if (tool != null && tool.containsEnchantment(Enchantment.SILK_TOUCH)) return 0;
+                  ThreadLocalRandom rng = ThreadLocalRandom.current();
+                  return switch (mat) {
+                      case COAL_ORE, DEEPSLATE_COAL_ORE -> rng.nextInt(0, 3);
+                      case DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE, EMERALD_ORE, DEEPSLATE_EMERALD_ORE -> rng.nextInt(3, 8);
+                      case LAPIS_ORE, DEEPSLATE_LAPIS_ORE, NETHER_QUARTZ_ORE -> rng.nextInt(2, 6);
+                      case REDSTONE_ORE, DEEPSLATE_REDSTONE_ORE -> rng.nextInt(1, 6);
+                      case NETHER_GOLD_ORE -> rng.nextInt(0, 2);
+                      case SCULK -> 1;
+                      case SCULK_CATALYST, SCULK_SENSOR, CALIBRATED_SCULK_SENSOR, SCULK_SHRIEKER -> 5;
+                      default -> 0;
+                  };
+              }
+
+              private BlockFace resolveMiningDepthFace(Player p, Block center) {
+                  MinedFace mf = lastMinedFaces.get(p.getUniqueId());
+                  if (mf != null
+                          && System.currentTimeMillis() - mf.atMs() <= 5000L
+                          && mf.world().equals(center.getWorld().getName())
+                          && mf.x() == center.getX() && mf.y() == center.getY() && mf.z() == center.getZ()) {
+                      BlockFace opp = mf.face().getOppositeFace();
+                      if (opp == BlockFace.NORTH || opp == BlockFace.SOUTH
+                              || opp == BlockFace.EAST || opp == BlockFace.WEST
+                              || opp == BlockFace.UP || opp == BlockFace.DOWN) {
+                          return opp;
                       }
                   }
+                  return getFacingDirection(p);
               }
 
               private BlockFace getFacingDirection(Player p) {
@@ -1582,6 +1703,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.3
-          path: target/StrudsSinShop-1.1.3.jar
+          name: StrudsSinShop-1.1.4
+          path: target/StrudsSinShop-1.1.4.jar
           if-no-files-found: error
