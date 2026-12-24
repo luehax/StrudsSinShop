@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.8
+          version: 1.1.9
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -28,6 +28,10 @@ jobs:
             sinshop:
               description: Open the Strud SMP Sin Shop
               usage: /sinshop [daily|nextdaily|forcemythic|setdaily|settimer|resetstock|dailyinfo]
+            daily:
+              description: Open the Strud SMP Daily Sin Shop
+              usage: /daily
+              aliases: [dailyshop, blackmarket]
             buysins:
               description: Open the Strud SMP Sins Store menu
               usage: /buysins [reload]
@@ -91,7 +95,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.8</version>
+              <version>1.1.9</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -312,7 +316,7 @@ jobs:
                   keySpawnerMob = new NamespacedKey("strudsspawners", "spawner_mob_type");
                   keyStoreUrl = new NamespacedKey(this, "sin_store_url");
 
-                  for (String cmd : List.of("sinshop", "buysins", "sinbroadcast")) {
+                  for (String cmd : List.of("sinshop", "daily", "buysins", "sinbroadcast")) {
                       if (getCommand(cmd) != null) {
                           getCommand(cmd).setExecutor(this);
                           getCommand(cmd).setTabCompleter(this);
@@ -326,7 +330,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.8 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.9 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               private boolean is24HourToolType(String toolType) {
@@ -487,6 +491,26 @@ jobs:
                           return true;
                       }
                       openBuySinsMenu(p);
+                      return true;
+                  }
+
+                  if (cmd.equals("daily")) {
+                      if (args.length >= 1 && isAdmin(sender)) {
+                          String sub = args[0].toLowerCase(Locale.ROOT);
+                          if (sub.equals("nextdaily") || sub.equals("refreshdaily") || sub.equals("dailyrefresh") || sub.equals("reroll")
+                                  || sub.equals("forcemythic") || sub.equals("mythic")
+                                  || sub.equals("setdaily") || sub.equals("setslot")
+                                  || sub.equals("settimer") || sub.equals("timer")
+                                  || sub.equals("resetstock") || sub.equals("dailyinfo") || sub.equals("info")) {
+                              handleSinShopCommand(sender, args);
+                              return true;
+                          }
+                      }
+                      if (!(sender instanceof Player p)) {
+                          sender.sendMessage("Players only.");
+                          return true;
+                      }
+                      openDailyShopMenu(p);
                       return true;
                   }
 
@@ -716,7 +740,12 @@ jobs:
                       }
                       return Collections.emptyList();
                   }
-                  if (!cmd.equals("sinshop")) {
+                  if (cmd.equals("daily")) {
+                      if (!isAdmin(sender)) return Collections.emptyList();
+                      if (args.length == 1) {
+                          return filterPrefix(List.of("nextdaily", "forcemythic", "setdaily", "settimer", "resetstock", "dailyinfo"), args[0]);
+                      }
+                  } else if (!cmd.equals("sinshop")) {
                       return Collections.emptyList();
                   }
                   boolean admin = isAdmin(sender);
@@ -1139,6 +1168,41 @@ jobs:
                   return null;
               }
 
+              // Public helper API used by StrudsSMPCore scoreboard to display live Daily Shop status & timer
+              public long getDailyNextRefreshAt() {
+                  checkDailyShopRefresh();
+                  return dailyNextRefreshAt;
+              }
+
+              public boolean isMythicLive() {
+                  checkDailyShopRefresh();
+                  return getActiveMythicOffer() != null;
+              }
+
+              public String getActiveMythicName() {
+                  checkDailyShopRefresh();
+                  DailyOffer m = getActiveMythicOffer();
+                  return m != null ? m.name : "";
+              }
+
+              public String getDailyTimeLeftFull() {
+                  checkDailyShopRefresh();
+                  return formatRemaining(dailyNextRefreshAt);
+              }
+
+              public String getDailyTimeLeftCompact() {
+                  checkDailyShopRefresh();
+                  long diff = Math.max(0L, dailyNextRefreshAt - System.currentTimeMillis());
+                  long totalSeconds = diff / 1000L;
+                  long hours = totalSeconds / 3600L;
+                  long mins = (totalSeconds % 3600L) / 60L;
+                  long secs = totalSeconds % 60L;
+                  if (hours > 0) {
+                      return String.format("%dh %dm", hours, mins);
+                  }
+                  return String.format("%dm %02ds", mins, secs);
+              }
+
               private String resolveMythicAlias(String raw) {
                   if (raw == null) return null;
                   String s = raw.trim().toLowerCase(Locale.ROOT);
@@ -1236,7 +1300,7 @@ jobs:
                   Component detail = Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
                           .append(Component.text(mythic.name, NamedTextColor.GOLD, TextDecoration.BOLD))
                           .append(Component.text(" (" + mythic.cost + " Sins • 1 per player) is LIVE in ", NamedTextColor.LIGHT_PURPLE))
-                          .append(Component.text("/sinshop daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                          .append(Component.text("/daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
                           .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
                   Bukkit.broadcast(Component.empty());
                   Bukkit.broadcast(header);
@@ -1369,7 +1433,7 @@ jobs:
                                   .append(Component.text("The ", NamedTextColor.LIGHT_PURPLE))
                                   .append(Component.text("Daily Sin Shop", NamedTextColor.GOLD, TextDecoration.BOLD))
                                   .append(Component.text(" has refreshed with 5 new deals! Check ", NamedTextColor.LIGHT_PURPLE))
-                                  .append(Component.text("/sinshop daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                                  .append(Component.text("/daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
                                   .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
                           Bukkit.broadcast(msg);
                           for (Player online : Bukkit.getOnlinePlayers()) {
@@ -3059,6 +3123,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.8
-          path: target/StrudsSinShop-1.1.8.jar
+          name: StrudsSinShop-1.1.9
+          path: target/StrudsSinShop-1.1.9.jar
           if-no-files-found: error
