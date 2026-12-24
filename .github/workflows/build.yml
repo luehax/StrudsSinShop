@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.4
+          version: 1.1.7
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -27,7 +27,7 @@ jobs:
           commands:
             sinshop:
               description: Open the Strud SMP Sin Shop
-              usage: /sinshop
+              usage: /sinshop [daily|nextdaily|forcemythic|setdaily|settimer|resetstock|dailyinfo]
             buysins:
               description: Open the Strud SMP Sins Store menu
               usage: /buysins [reload]
@@ -91,7 +91,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.4</version>
+              <version>1.1.7</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -136,8 +136,10 @@ jobs:
           import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
           import org.bukkit.Bukkit;
           import org.bukkit.Color;
+          import org.bukkit.Effect;
           import org.bukkit.Material;
           import org.bukkit.NamespacedKey;
+          import org.bukkit.OfflinePlayer;
           import org.bukkit.Sound;
           import org.bukkit.Tag;
           import org.bukkit.block.Block;
@@ -145,20 +147,25 @@ jobs:
           import org.bukkit.block.Chest;
           import org.bukkit.block.Container;
           import org.bukkit.block.CreatureSpawner;
+          import org.bukkit.block.data.Ageable;
           import org.bukkit.command.Command;
           import org.bukkit.command.CommandExecutor;
           import org.bukkit.command.CommandSender;
+          import org.bukkit.command.TabCompleter;
           import org.bukkit.configuration.ConfigurationSection;
           import org.bukkit.configuration.file.YamlConfiguration;
           import org.bukkit.enchantments.Enchantment;
           import org.bukkit.entity.EntityType;
           import org.bukkit.entity.ExperienceOrb;
+          import org.bukkit.entity.Item;
           import org.bukkit.entity.Player;
           import org.bukkit.event.EventHandler;
           import org.bukkit.event.EventPriority;
           import org.bukkit.event.Listener;
           import org.bukkit.event.block.Action;
           import org.bukkit.event.block.BlockBreakEvent;
+          import org.bukkit.event.block.BlockDropItemEvent;
+          import org.bukkit.event.block.BlockPlaceEvent;
           import org.bukkit.event.inventory.InventoryClickEvent;
           import org.bukkit.event.inventory.InventoryDragEvent;
           import org.bukkit.event.inventory.InventoryOpenEvent;
@@ -176,6 +183,7 @@ jobs:
           import org.bukkit.inventory.PlayerInventory;
           import org.bukkit.inventory.meta.BlockStateMeta;
           import org.bukkit.inventory.meta.Damageable;
+          import org.bukkit.inventory.meta.FireworkMeta;
           import org.bukkit.inventory.meta.ItemMeta;
           import org.bukkit.inventory.meta.PotionMeta;
           import org.bukkit.persistence.PersistentDataContainer;
@@ -186,6 +194,7 @@ jobs:
           import org.bukkit.potion.PotionEffectType;
           import org.bukkit.util.Vector;
           import org.jetbrains.annotations.NotNull;
+          import org.jetbrains.annotations.Nullable;
 
           import java.io.File;
           import java.io.IOException;
@@ -193,7 +202,7 @@ jobs:
           import java.util.*;
           import java.util.concurrent.ThreadLocalRandom;
 
-          public class StrudsSinShop extends JavaPlugin implements CommandExecutor, Listener {
+          public class StrudsSinShop extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
 
               private NamespacedKey keyToolType;
               private NamespacedKey keyExpiresAt;
@@ -209,12 +218,62 @@ jobs:
               private static final long DURATION_TOOL_MS = 24L * 60L * 60L * 1000L;                // 24h 0m
               private static final long TOOL_EXTEND_BONUS_MS = DURATION_TOOL_MS - OLD_DURATION_TOOL_MS; // +11h 1m
               private static final long DURATION_ELYTRA_MS = 6L * 60L * 60L * 1000L;               // 6h 0m
+              private static final long DAILY_REFRESH_MS = 24L * 60L * 60L * 1000L;                // 24h 0m
+              private static final double MYTHIC_CHANCE = 0.01;                                    // 1% daily roll
               private static final int MAX_TREE_LOGS = 96;
 
               private static final TextColor DARK_PINK = TextColor.color(0xD63384);
               private static final TextColor DARK_PURPLE = TextColor.color(0x6F42C1);
 
-              private enum MenuType { MAIN, SPAWNERS, TOOLS, POTIONS, RANKS, BUY_SINS }
+              private enum MenuType { MAIN, SPAWNERS, TOOLS, POTIONS, RANKS, BUY_SINS, DAILY }
+
+              private record DailyOffer(String id, int tier, String name, int cost, int maxStock) {}
+
+              private static final List<DailyOffer> DAILY_MYTHIC_POOL = List.of(
+                      new DailyOffer("daily_mythic_mace_smash", 0, "Permanent Sin Mace (Smash)", 5000, 1),
+                      new DailyOffer("daily_mythic_mace_pvp", 0, "Permanent Sin Mace (PvP)", 5000, 1),
+                      new DailyOffer("daily_mythic_elytra", 0, "Permanent Sin Elytra", 4500, 1),
+                      new DailyOffer("daily_mythic_heavy_core", 0, "Heavy Core", 3500, 1)
+              );
+
+              private static final List<DailyOffer> DAILY_TIER_1 = List.of(
+                      new DailyOffer("daily_sin_shovel", 1, "24h Sin Shovel (3x3x2)", 1000, 4),
+                      new DailyOffer("daily_sinner_silk_shovel", 1, "24h Sinner Silk Shovel (3x3x2)", 1000, 4),
+                      new DailyOffer("daily_sin_magnet", 1, "24h Sin Magnet Charm", 900, 5),
+                      new DailyOffer("daily_sin_haste_charm", 1, "24h Sin Haste II Charm", 1100, 4),
+                      new DailyOffer("daily_sin_harvester_hoe", 1, "24h Sin Harvester Hoe (3x3)", 850, 5)
+              );
+
+              private static final List<DailyOffer> DAILY_TIER_2 = List.of(
+                      new DailyOffer("daily_flash_sin_pickaxe", 2, "Flash Deal: 24h Sin Pickaxe (Fortune)", 950, 3),
+                      new DailyOffer("daily_flash_sinner_pickaxe", 2, "Flash Deal: 24h Sinner Pickaxe (Silk)", 950, 3),
+                      new DailyOffer("daily_flash_sin_axe", 2, "Flash Deal: 24h Sin Axe (Auto-Sell)", 950, 3),
+                      new DailyOffer("daily_flash_sinner_axe", 2, "Flash Deal: 24h Sinner Axe (Tree-Breaker)", 950, 3),
+                      new DailyOffer("daily_flash_ig_spawner", 2, "Flash Deal: Iron Golem Spawner", 1850, 2),
+                      new DailyOffer("daily_flash_blaze_spawner", 2, "Flash Deal: Blaze Spawner", 1100, 3),
+                      new DailyOffer("daily_flash_creeper_spawner", 2, "Flash Deal: Creeper Spawner", 750, 4),
+                      new DailyOffer("daily_flash_skeleton_spawner", 2, "Flash Deal: Skeleton Spawner", 750, 4),
+                      new DailyOffer("daily_flash_sinner_gear", 2, "Flash Deal: Random Sinner Gear Piece", 325, 4)
+              );
+
+              private static final List<DailyOffer> DAILY_TIER_3 = List.of(
+                      new DailyOffer("daily_bundle_totems", 3, "16x Sin Totem Pack", 180, 6),
+                      new DailyOffer("daily_bundle_crystal", 3, "Crystal PvP Refill Bundle", 150, 6),
+                      new DailyOffer("daily_bundle_anchor", 3, "Anchor PvP Refill Bundle", 150, 6),
+                      new DailyOffer("daily_bundle_haste4", 3, "Sin Haste IV Brew (15m)", 350, 6),
+                      new DailyOffer("daily_bundle_combat", 3, "3x Sin Combat Brew Pack", 220, 8),
+                      new DailyOffer("daily_bundle_gapples", 3, "64x Golden Apples", 150, 8),
+                      new DailyOffer("daily_bundle_rockets", 3, "64x Flight-3 Firework Rockets", 100, 10),
+                      new DailyOffer("daily_bundle_xp", 3, "64x Bottle o' Enchanting", 100, 10),
+                      new DailyOffer("daily_bundle_tnt", 3, "64x TNT", 120, 8)
+              );
+
+              private final Map<String, DailyOffer> dailyOfferById = new LinkedHashMap<>();
+              private final List<String> activeDailyIds = new ArrayList<>();
+              private final List<String> previousDailyIds = new ArrayList<>();
+              private final Map<UUID, Map<String, Integer>> dailyPlayerPurchases = new HashMap<>();
+              private long dailyNextRefreshAt = 0L;
+              private File dailyShopFile;
 
               private static final class SinShopHolder implements InventoryHolder {
                   final MenuType type;
@@ -256,17 +315,24 @@ jobs:
                   for (String cmd : List.of("sinshop", "buysins", "sinbroadcast")) {
                       if (getCommand(cmd) != null) {
                           getCommand(cmd).setExecutor(this);
+                          getCommand(cmd).setTabCompleter(this);
                       }
                   }
+                  initDailyOfferCatalog();
+                  dailyShopFile = new File(getDataFolder(), "dailyshop.yml");
+                  loadDailyShopData();
+
                   getServer().getPluginManager().registerEvents(this, this);
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.4 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.7 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               private boolean is24HourToolType(String toolType) {
-                  return "PICKAXE".equals(toolType) || "AXE".equals(toolType) || "TREE_AXE".equals(toolType);
+                  return "PICKAXE".equals(toolType) || "AXE".equals(toolType) || "TREE_AXE".equals(toolType)
+                          || "SHOVEL".equals(toolType) || "MAGNET_CHARM".equals(toolType)
+                          || "HASTE_CHARM".equals(toolType) || "HARVESTER_HOE".equals(toolType);
               }
 
               private boolean upgradeLegacyToolIfNeeded(ItemStack item, long now) {
@@ -370,7 +436,9 @@ jobs:
 
                   if (baseCmd.equals("/sinshop") || baseCmd.equals("/strudsmpcore:sinshop")) {
                       event.setCancelled(true);
-                      openMainMenu(event.getPlayer());
+                      String[] split = event.getMessage().trim().split("\\s+");
+                      String[] subArgs = split.length > 1 ? Arrays.copyOfRange(split, 1, split.length) : new String[0];
+                      handleSinShopCommand(event.getPlayer(), subArgs);
                   }
               }
 
@@ -422,12 +490,282 @@ jobs:
                       return true;
                   }
 
+                  handleSinShopCommand(sender, args);
+                  return true;
+              }
+
+              private boolean isAdmin(CommandSender sender) {
+                  return sender.isOp() || sender.hasPermission("strudsmp.admin");
+              }
+
+              private void handleSinShopCommand(CommandSender sender, String[] args) {
+                  if (args != null && args.length >= 1) {
+                      String sub = args[0].toLowerCase(Locale.ROOT);
+
+                      if (sub.equals("daily") || sub.equals("deals") || sub.equals("blackmarket")) {
+                          if (sender instanceof Player p) {
+                              openDailyShopMenu(p);
+                          } else {
+                              sender.sendMessage("Players only.");
+                          }
+                          return;
+                      }
+
+                      if (sub.equals("nextdaily") || sub.equals("refreshdaily") || sub.equals("dailyrefresh") || sub.equals("reroll")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          rotateDailyShop(true, false, null);
+                          DailyOffer mythic = getActiveMythicOffer();
+                          if (mythic != null) {
+                              sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                      .append(Component.text("Advanced Daily Shop — the 1% MYTHIC roll HIT: ", NamedTextColor.GOLD, TextDecoration.BOLD))
+                                      .append(Component.text(mythic.name, NamedTextColor.RED, TextDecoration.BOLD)));
+                          } else {
+                              sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                      .append(Component.text("Advanced to the next 24h Daily Sin Shop cycle (5 fresh deals & stock reset)!", NamedTextColor.GREEN)));
+                          }
+                          return;
+                      }
+
+                      if (sub.equals("forcemythic") || sub.equals("mythic")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          String forcedId = null;
+                          if (args.length >= 2) {
+                              forcedId = resolveMythicAlias(args[1]);
+                              if (forcedId == null) {
+                                  sender.sendMessage(Component.text("[SinShop] Unknown Mythic item! Use: mace, pvpmace, elytra, heavycore (or leave blank for random).", NamedTextColor.RED));
+                                  return;
+                              }
+                          }
+                          rotateDailyShop(true, true, forcedId);
+                          DailyOffer liveMythic = getActiveMythicOffer();
+                          sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                  .append(Component.text("Forced MYTHIC Black Market drop: ", NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text(liveMythic != null ? liveMythic.name : "Mythic", NamedTextColor.RED, TextDecoration.BOLD))
+                                  .append(Component.text(" (1 per player, 24h timer reset)!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
+                          return;
+                      }
+
+                      if (sub.equals("setdaily") || sub.equals("setslot")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          if (args.length < 3) {
+                              sender.sendMessage(Component.text("Usage: /sinshop setdaily <1-5> <item>", NamedTextColor.YELLOW));
+                              return;
+                          }
+                          int slotNum;
+                          try {
+                              slotNum = Integer.parseInt(args[1]);
+                          } catch (NumberFormatException ex) {
+                              sender.sendMessage(Component.text("[SinShop] Slot must be a number from 1 to 5.", NamedTextColor.RED));
+                              return;
+                          }
+                          if (slotNum < 1 || slotNum > 5) {
+                              sender.sendMessage(Component.text("[SinShop] Slot must be between 1 and 5.", NamedTextColor.RED));
+                              return;
+                          }
+                          String resolvedId = resolveAnyOfferAlias(args[2]);
+                          if (resolvedId == null) {
+                              sender.sendMessage(Component.text("[SinShop] Unknown item '" + args[2] + "'. Use Tab-complete or mace/pvpmace/elytra/heavycore/daily_...", NamedTextColor.RED));
+                              return;
+                          }
+                          checkDailyShopRefresh();
+                          DailyOffer newOffer = dailyOfferById.get(resolvedId);
+                          String oldId = activeDailyIds.get(slotNum - 1);
+                          activeDailyIds.set(slotNum - 1, newOffer.id);
+
+                          // Reset per-player stock for this slot's new offer (and old offer if not duplicated elsewhere)
+                          for (Map<String, Integer> pMap : dailyPlayerPurchases.values()) {
+                              pMap.remove(newOffer.id);
+                              if (!activeDailyIds.contains(oldId)) {
+                                  pMap.remove(oldId);
+                              }
+                          }
+                          saveDailyShopData();
+                          refreshOpenDailyMenus();
+
+                          if (newOffer.tier == 0) {
+                              broadcastMythicDrop(newOffer);
+                          }
+                          sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                  .append(Component.text("Set Daily Slot #" + slotNum + " to ", NamedTextColor.GREEN))
+                                  .append(Component.text(newOffer.name, newOffer.tier == 0 ? NamedTextColor.RED : NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text(" (" + newOffer.cost + " Sins • " + newOffer.maxStock + "/player)!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
+                          return;
+                      }
+
+                      if (sub.equals("settimer") || sub.equals("timer")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          if (args.length < 2) {
+                              sender.sendMessage(Component.text("Usage: /sinshop settimer <time> (examples: 30s, 5m, 2h, 24h, 1h30m)", NamedTextColor.YELLOW));
+                              return;
+                          }
+                          long durationMs = parseDurationMs(args[1]);
+                          if (durationMs < 5_000L) {
+                              sender.sendMessage(Component.text("[SinShop] Invalid duration! Use formats like 30s, 5m, 2h, 24h, 1h30m (min 5s).", NamedTextColor.RED));
+                              return;
+                          }
+                          dailyNextRefreshAt = System.currentTimeMillis() + durationMs;
+                          saveDailyShopData();
+                          refreshOpenDailyMenus();
+                          sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                  .append(Component.text("Daily Sin Shop refresh timer set to ", NamedTextColor.GREEN))
+                                  .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD))
+                                  .append(Component.text("!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
+                          return;
+                      }
+
+                      if (sub.equals("resetstock")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          String target = args.length >= 2 ? args[1] : "all";
+                          if (target.equalsIgnoreCase("all") || target.equals("*")) {
+                              dailyPlayerPurchases.clear();
+                              saveDailyShopData();
+                              refreshOpenDailyMenus();
+                              sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                      .append(Component.text("Reset daily stock limits for ALL players!", NamedTextColor.GREEN)));
+                              return;
+                          }
+                          Player onlineTarget = Bukkit.getPlayerExact(target);
+                          UUID targetUid = null;
+                          String targetName = target;
+                          if (onlineTarget != null) {
+                              targetUid = onlineTarget.getUniqueId();
+                              targetName = onlineTarget.getName();
+                          } else {
+                              OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(target);
+                              if (cached != null) {
+                                  targetUid = cached.getUniqueId();
+                                  if (cached.getName() != null) targetName = cached.getName();
+                              }
+                          }
+                          if (targetUid == null) {
+                              sender.sendMessage(Component.text("[SinShop] Player '" + target + "' not found. Use 'all' or an online/known player name.", NamedTextColor.RED));
+                              return;
+                          }
+                          dailyPlayerPurchases.remove(targetUid);
+                          saveDailyShopData();
+                          if (onlineTarget != null && onlineTarget.getOpenInventory().getTopInventory().getHolder() instanceof SinShopHolder h && h.type == MenuType.DAILY) {
+                              openDailyShopMenu(onlineTarget);
+                          }
+                          sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                                  .append(Component.text("Reset daily stock limits for ", NamedTextColor.GREEN))
+                                  .append(Component.text(targetName, NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text("!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
+                          return;
+                      }
+
+                      if (sub.equals("dailyinfo") || sub.equals("info")) {
+                          if (!isAdmin(sender)) {
+                              sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+                              return;
+                          }
+                          checkDailyShopRefresh();
+                          DailyOffer liveMythic = getActiveMythicOffer();
+                          sender.sendMessage(Component.text("══════ Daily Sin Shop Info ══════", NamedTextColor.GOLD, TextDecoration.BOLD));
+                          sender.sendMessage(Component.text("Next Auto-Refresh: ", NamedTextColor.GRAY)
+                                  .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD)));
+                          sender.sendMessage(Component.text("Mythic Live: ", NamedTextColor.GRAY)
+                                  .append(liveMythic != null
+                                          ? Component.text("YES — " + liveMythic.name, NamedTextColor.RED, TextDecoration.BOLD)
+                                          : Component.text("No (1% roll on next refresh)", NamedTextColor.YELLOW)));
+                          for (int i = 0; i < activeDailyIds.size(); i++) {
+                              DailyOffer o = dailyOfferById.get(activeDailyIds.get(i));
+                              if (o == null) continue;
+                              String tLabel = o.tier == 0 ? "[MYTHIC]" : "[Tier " + o.tier + "]";
+                              NamedTextColor tCol = switch (o.tier) {
+                                  case 0 -> NamedTextColor.RED;
+                                  case 1 -> NamedTextColor.LIGHT_PURPLE;
+                                  case 2 -> NamedTextColor.GOLD;
+                                  default -> NamedTextColor.AQUA;
+                              };
+                              sender.sendMessage(Component.text(" #" + (i + 1) + " ", NamedTextColor.WHITE, TextDecoration.BOLD)
+                                      .append(Component.text(tLabel + " ", tCol, TextDecoration.BOLD))
+                                      .append(Component.text(o.name, NamedTextColor.WHITE).decoration(TextDecoration.BOLD, false))
+                                      .append(Component.text(" — " + o.cost + " Sins (" + o.maxStock + "/player) [" + o.id + "]", NamedTextColor.GRAY).decoration(TextDecoration.BOLD, false)));
+                          }
+                          return;
+                      }
+                  }
                   if (!(sender instanceof Player p)) {
                       sender.sendMessage("Players only.");
-                      return true;
+                      return;
                   }
                   openMainMenu(p);
-                  return true;
+              }
+
+              @Override
+              public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
+                  String cmd = command.getName().toLowerCase(Locale.ROOT);
+                  if (cmd.equals("buysins")) {
+                      if (args.length == 1 && isAdmin(sender)) {
+                          return filterPrefix(List.of("reload"), args[0]);
+                      }
+                      return Collections.emptyList();
+                  }
+                  if (!cmd.equals("sinshop")) {
+                      return Collections.emptyList();
+                  }
+                  boolean admin = isAdmin(sender);
+                  if (args.length == 1) {
+                      List<String> opts = new ArrayList<>();
+                      opts.add("daily");
+                      if (admin) {
+                          opts.addAll(List.of("nextdaily", "refreshdaily", "forcemythic", "setdaily", "settimer", "resetstock", "dailyinfo"));
+                      }
+                      return filterPrefix(opts, args[0]);
+                  }
+                  if (!admin) return Collections.emptyList();
+
+                  String sub = args[0].toLowerCase(Locale.ROOT);
+                  if (args.length == 2) {
+                      if (sub.equals("forcemythic") || sub.equals("mythic")) {
+                          return filterPrefix(List.of("mace", "pvpmace", "elytra", "heavycore"), args[1]);
+                      }
+                      if (sub.equals("setdaily") || sub.equals("setslot")) {
+                          return filterPrefix(List.of("1", "2", "3", "4", "5"), args[1]);
+                      }
+                      if (sub.equals("settimer") || sub.equals("timer")) {
+                          return filterPrefix(List.of("30s", "1m", "5m", "15m", "1h", "6h", "12h", "24h"), args[1]);
+                      }
+                      if (sub.equals("resetstock")) {
+                          List<String> targets = new ArrayList<>();
+                          targets.add("all");
+                          for (Player online : Bukkit.getOnlinePlayers()) targets.add(online.getName());
+                          return filterPrefix(targets, args[1]);
+                      }
+                  } else if (args.length == 3) {
+                      if (sub.equals("setdaily") || sub.equals("setslot")) {
+                          List<String> items = new ArrayList<>(List.of("mace", "pvpmace", "elytra", "heavycore"));
+                          items.addAll(dailyOfferById.keySet());
+                          return filterPrefix(items, args[2]);
+                      }
+                  }
+                  return Collections.emptyList();
+              }
+
+              private List<String> filterPrefix(List<String> options, String prefix) {
+                  String lower = prefix == null ? "" : prefix.toLowerCase(Locale.ROOT);
+                  List<String> out = new ArrayList<>();
+                  for (String opt : options) {
+                      if (opt.toLowerCase(Locale.ROOT).startsWith(lower)) {
+                          out.add(opt);
+                      }
+                  }
+                  return out;
               }
 
               // ==================== MENUS ====================
@@ -472,6 +810,37 @@ jobs:
                           )));
                   holder.slotActions.put(15, "cat_tools");
 
+                  // Daily Sin Shop category (Slot 20 — symmetrical with Potions at 22 & Ranks at 24)
+                  checkDailyShopRefresh();
+                  DailyOffer activeMythic = getActiveMythicOffer();
+                  ItemStack dailyIcon = new ItemStack(activeMythic != null ? Material.NETHER_STAR : Material.CLOCK);
+                  ItemMeta dMeta = dailyIcon.getItemMeta();
+                  dMeta.displayName(activeMythic != null
+                          ? Component.text("★ MYTHIC Daily Sin Shop! ★", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)
+                          : Component.text("✦ Daily Sin Shop", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  dMeta.addEnchant(Enchantment.UNBREAKING, 1, true);
+                  dMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
+                  List<Component> dailyLore = new ArrayList<>();
+                  if (activeMythic != null) {
+                      dailyLore.add(Component.text("★ 1% MYTHIC DROP LIVE: " + activeMythic.name + "!", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      dailyLore.add(Component.text("Purely 1 per player while live!", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+                      dailyLore.add(Component.empty());
+                  }
+                  dailyLore.add(Component.text("5 rotating deals every 24 hours!", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 1 Daily Custom 24h Tool / Charm (1% Mythic!)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 2 Flash-Discounted Sin Shop Deals", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 2 Grind & PvP Supply Bundles", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.empty());
+                  dailyLore.add(Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)));
+                  dailyLore.add(Component.text("Personal per-player daily stock!", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.empty());
+                  dailyLore.add(Component.text("Click to open Daily Sin Shop", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
+                  dMeta.lore(dailyLore);
+                  dailyIcon.setItemMeta(dMeta);
+                  inv.setItem(20, dailyIcon);
+                  holder.slotActions.put(20, "cat_daily");
+
                   // New Potions category directly below the Emerald Block (Slot 22)
                   ItemStack potionCatIcon = new ItemStack(Material.BREWING_STAND);
                   ItemMeta pMeta = potionCatIcon.getItemMeta();
@@ -493,7 +862,7 @@ jobs:
                                   Component.text("• [🐍 SIN] — $5/mo (2x Sins, 20 Homes, 30 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.text("• [🐍🐍 SINNER] — $10/mo (3x Sins, 50 Homes, 50 AH)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                                   Component.text("• [🗡🐍 SINNING] — $20/mo (4x Sins, 90 Homes, 100 AH)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
-                                  Component.text("• [😈 IMMORAL] — $50/mo (8x Sins, 150 Homes, 200 AH + 5K Sins)", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("• [😈 IMMORAL] — $25/mo (8x Sins, 150 Homes, 200 AH + 5K Sins)", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                                   Component.empty(),
                                   Component.text("Click to view Monthly Sin Ranks", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
                           )));
@@ -628,8 +997,8 @@ jobs:
 
                   String immoralUrl = getConfig().getString("ranks.immoral.url", "");
                   if (immoralUrl == null || immoralUrl.isBlank()) immoralUrl = defaultUrl;
-                  ItemStack immoralItem = icon(Material.NETHER_STAR, "[😈 IMMORAL] Rank — $50/mo", NamedTextColor.RED, List.of(
-                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$50.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
+                  ItemStack immoralItem = icon(Material.NETHER_STAR, "[😈 IMMORAL] Rank — $25/mo", NamedTextColor.RED, List.of(
+                          Component.text("Price: ", NamedTextColor.GRAY).append(Component.text("$25.00 / month", NamedTextColor.GREEN, TextDecoration.BOLD)).decoration(TextDecoration.ITALIC, false),
                           Component.empty(),
                           Component.text("• +5,000 Bonus Sins upon purchase!", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false),
                           Component.text("• 8x Sin Production (16 Sins per /afk)", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false),
@@ -776,6 +1145,763 @@ jobs:
                   display.setItemMeta(meta);
                   inv.setItem(slot, display);
                   holder.slotActions.put(slot, action);
+              }
+
+              // ==================== DAILY SIN SHOP (24H ROTATION • PER-PLAYER STOCK) ====================
+
+              private void initDailyOfferCatalog() {
+                  dailyOfferById.clear();
+                  for (DailyOffer o : DAILY_MYTHIC_POOL) dailyOfferById.put(o.id, o);
+                  for (DailyOffer o : DAILY_TIER_1) dailyOfferById.put(o.id, o);
+                  for (DailyOffer o : DAILY_TIER_2) dailyOfferById.put(o.id, o);
+                  for (DailyOffer o : DAILY_TIER_3) dailyOfferById.put(o.id, o);
+              }
+
+              private DailyOffer getActiveMythicOffer() {
+                  for (String id : activeDailyIds) {
+                      DailyOffer o = dailyOfferById.get(id);
+                      if (o != null && o.tier == 0) return o;
+                  }
+                  return null;
+              }
+
+              private String resolveMythicAlias(String raw) {
+                  if (raw == null) return null;
+                  String s = raw.trim().toLowerCase(Locale.ROOT);
+                  return switch (s) {
+                      case "mace", "smash", "smashmace", "macesmash", "density", "daily_mythic_mace_smash" -> "daily_mythic_mace_smash";
+                      case "pvpmace", "macepvp", "breach", "breachmace", "pvp", "daily_mythic_mace_pvp" -> "daily_mythic_mace_pvp";
+                      case "elytra", "permelytra", "permanentelytra", "sinelytra", "daily_mythic_elytra" -> "daily_mythic_elytra";
+                      case "heavycore", "heavy_core", "core", "daily_mythic_heavy_core" -> "daily_mythic_heavy_core";
+                      default -> null;
+                  };
+              }
+
+              private String resolveAnyOfferAlias(String raw) {
+                  if (raw == null || raw.isBlank()) return null;
+                  String s = raw.trim().toLowerCase(Locale.ROOT);
+                  if (dailyOfferById.containsKey(s)) return s;
+                  String mythic = resolveMythicAlias(s);
+                  if (mythic != null) return mythic;
+                  return switch (s) {
+                      case "shovel", "sinshovel" -> "daily_sin_shovel";
+                      case "silkshovel", "sinnershovel" -> "daily_sinner_silk_shovel";
+                      case "magnet", "magnetcharm" -> "daily_sin_magnet";
+                      case "haste", "hastecharm", "haste2charm" -> "daily_sin_haste_charm";
+                      case "hoe", "harvester", "harvesterhoe" -> "daily_sin_harvester_hoe";
+                      case "sinpick", "sinpickaxe", "pickaxe" -> "daily_flash_sin_pickaxe";
+                      case "sinnerpick", "sinnerpickaxe", "silkpick" -> "daily_flash_sinner_pickaxe";
+                      case "sinaxe", "axe" -> "daily_flash_sin_axe";
+                      case "sinneraxe", "treeaxe" -> "daily_flash_sinner_axe";
+                      case "ig", "irongolem", "golem" -> "daily_flash_ig_spawner";
+                      case "blaze" -> "daily_flash_blaze_spawner";
+                      case "creeper" -> "daily_flash_creeper_spawner";
+                      case "skeleton" -> "daily_flash_skeleton_spawner";
+                      case "sinnergear", "gear" -> "daily_flash_sinner_gear";
+                      case "totems", "totem" -> "daily_bundle_totems";
+                      case "crystal", "crystals" -> "daily_bundle_crystal";
+                      case "anchor", "anchors" -> "daily_bundle_anchor";
+                      case "haste4", "haste4brew" -> "daily_bundle_haste4";
+                      case "combat", "combatbrew" -> "daily_bundle_combat";
+                      case "gapples", "gapple" -> "daily_bundle_gapples";
+                      case "rockets", "rocket", "fireworks" -> "daily_bundle_rockets";
+                      case "xp", "xpbottle" -> "daily_bundle_xp";
+                      case "tnt" -> "daily_bundle_tnt";
+                      default -> null;
+                  };
+              }
+
+              private long parseDurationMs(String raw) {
+                  if (raw == null || raw.isBlank()) return -1L;
+                  String s = raw.trim().toLowerCase(Locale.ROOT);
+                  long totalMs = 0L;
+                  int idx = 0;
+                  boolean matchedAny = false;
+                  while (idx < s.length()) {
+                      int start = idx;
+                      while (idx < s.length() && Character.isDigit(s.charAt(idx))) idx++;
+                      if (idx == start || idx >= s.length()) return -1L;
+                      long val;
+                      try {
+                          val = Long.parseLong(s.substring(start, idx));
+                      } catch (NumberFormatException ex) {
+                          return -1L;
+                      }
+                      char unit = s.charAt(idx++);
+                      long mult = switch (unit) {
+                          case 'd' -> 86_400_000L;
+                          case 'h' -> 3_600_000L;
+                          case 'm' -> 60_000L;
+                          case 's' -> 1_000L;
+                          default -> -1L;
+                      };
+                      if (mult < 0L) return -1L;
+                      totalMs += val * mult;
+                      matchedAny = true;
+                  }
+                  return matchedAny ? totalMs : -1L;
+              }
+
+              private void refreshOpenDailyMenus() {
+                  for (Player online : Bukkit.getOnlinePlayers()) {
+                      if (online.getOpenInventory().getTopInventory().getHolder() instanceof SinShopHolder h && h.type == MenuType.DAILY) {
+                          openDailyShopMenu(online);
+                      }
+                  }
+              }
+
+              private void broadcastMythicDrop(DailyOffer mythic) {
+                  Component header = Component.text("★ ★ ★ ", NamedTextColor.GOLD, TextDecoration.BOLD)
+                          .append(Component.text("MYTHIC BLACK MARKET DROP!", NamedTextColor.RED, TextDecoration.BOLD))
+                          .append(Component.text(" ★ ★ ★", NamedTextColor.GOLD, TextDecoration.BOLD));
+                  Component detail = Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
+                          .append(Component.text(mythic.name, NamedTextColor.GOLD, TextDecoration.BOLD))
+                          .append(Component.text(" (" + mythic.cost + " Sins • 1 per player) is LIVE in ", NamedTextColor.LIGHT_PURPLE))
+                          .append(Component.text("/sinshop daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                          .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
+                  Bukkit.broadcast(Component.empty());
+                  Bukkit.broadcast(header);
+                  Bukkit.broadcast(detail);
+                  Bukkit.broadcast(Component.empty());
+                  for (Player online : Bukkit.getOnlinePlayers()) {
+                      online.playSound(online.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1.1f);
+                      online.playSound(online.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.35f, 1.25f);
+                  }
+              }
+
+              private void loadDailyShopData() {
+                  activeDailyIds.clear();
+                  previousDailyIds.clear();
+                  dailyPlayerPurchases.clear();
+                  if (!dailyShopFile.exists()) {
+                      rotateDailyShop(false);
+                      return;
+                  }
+                  YamlConfiguration yaml = YamlConfiguration.loadConfiguration(dailyShopFile);
+                  dailyNextRefreshAt = yaml.getLong("next-refresh-at", 0L);
+                  for (String id : yaml.getStringList("active-ids")) {
+                      if (dailyOfferById.containsKey(id)) activeDailyIds.add(id);
+                  }
+                  for (String id : yaml.getStringList("previous-ids")) {
+                      if (dailyOfferById.containsKey(id)) previousDailyIds.add(id);
+                  }
+                  ConfigurationSection purchSec = yaml.getConfigurationSection("purchases");
+                  if (purchSec != null) {
+                      for (String uidStr : purchSec.getKeys(false)) {
+                          try {
+                              UUID uid = UUID.fromString(uidStr);
+                              ConfigurationSection pSec = purchSec.getConfigurationSection(uidStr);
+                              if (pSec == null) continue;
+                              Map<String, Integer> map = new HashMap<>();
+                              for (String oid : pSec.getKeys(false)) {
+                                  int cnt = pSec.getInt(oid, 0);
+                                  if (cnt > 0) map.put(oid, cnt);
+                              }
+                              if (!map.isEmpty()) dailyPlayerPurchases.put(uid, map);
+                          } catch (Exception ignored) {}
+                      }
+                  }
+                  if (activeDailyIds.size() != 5 || System.currentTimeMillis() >= dailyNextRefreshAt) {
+                      rotateDailyShop(false);
+                  }
+              }
+
+              private void saveDailyShopData() {
+                  if (dailyShopFile == null) return;
+                  getDataFolder().mkdirs();
+                  YamlConfiguration yaml = new YamlConfiguration();
+                  yaml.set("next-refresh-at", dailyNextRefreshAt);
+                  yaml.set("active-ids", new ArrayList<>(activeDailyIds));
+                  yaml.set("previous-ids", new ArrayList<>(previousDailyIds));
+                  for (Map.Entry<UUID, Map<String, Integer>> e : dailyPlayerPurchases.entrySet()) {
+                      for (Map.Entry<String, Integer> inner : e.getValue().entrySet()) {
+                          if (inner.getValue() > 0) {
+                              yaml.set("purchases." + e.getKey() + "." + inner.getKey(), inner.getValue());
+                          }
+                      }
+                  }
+                  try {
+                      yaml.save(dailyShopFile);
+                  } catch (IOException ex) {
+                      getLogger().warning("Failed to save dailyshop.yml: " + ex.getMessage());
+                  }
+              }
+
+              private void checkDailyShopRefresh() {
+                  if (activeDailyIds.size() != 5 || System.currentTimeMillis() >= dailyNextRefreshAt) {
+                      rotateDailyShop(true);
+                  }
+              }
+
+              private List<DailyOffer> pickDistinctOffers(List<DailyOffer> pool, int count, Set<String> avoid) {
+                  List<DailyOffer> fresh = new ArrayList<>();
+                  List<DailyOffer> fallback = new ArrayList<>();
+                  for (DailyOffer o : pool) {
+                      if (avoid.contains(o.id)) fallback.add(o);
+                      else fresh.add(o);
+                  }
+                  Collections.shuffle(fresh, ThreadLocalRandom.current());
+                  Collections.shuffle(fallback, ThreadLocalRandom.current());
+                  List<DailyOffer> picked = new ArrayList<>();
+                  for (DailyOffer o : fresh) {
+                      if (picked.size() >= count) break;
+                      picked.add(o);
+                  }
+                  for (DailyOffer o : fallback) {
+                      if (picked.size() >= count) break;
+                      picked.add(o);
+                  }
+                  return picked;
+              }
+
+              private void rotateDailyShop(boolean announce) {
+                  rotateDailyShop(announce, false, null);
+              }
+
+              private void rotateDailyShop(boolean announce, boolean forceMythic, String forcedMythicId) {
+                  Set<String> avoid = new HashSet<>(activeDailyIds);
+                  previousDailyIds.clear();
+                  previousDailyIds.addAll(activeDailyIds);
+                  activeDailyIds.clear();
+
+                  boolean hitMythic = forceMythic || (ThreadLocalRandom.current().nextDouble() < MYTHIC_CHANCE);
+                  if (hitMythic) {
+                      if (forcedMythicId != null && dailyOfferById.containsKey(forcedMythicId)) {
+                          activeDailyIds.add(forcedMythicId);
+                      } else {
+                          for (DailyOffer o : pickDistinctOffers(DAILY_MYTHIC_POOL, 1, avoid)) activeDailyIds.add(o.id);
+                      }
+                  } else {
+                      for (DailyOffer o : pickDistinctOffers(DAILY_TIER_1, 1, avoid)) activeDailyIds.add(o.id);
+                  }
+                  for (DailyOffer o : pickDistinctOffers(DAILY_TIER_2, 2, avoid)) activeDailyIds.add(o.id);
+                  for (DailyOffer o : pickDistinctOffers(DAILY_TIER_3, 2, avoid)) activeDailyIds.add(o.id);
+
+                  dailyPlayerPurchases.clear();
+                  dailyNextRefreshAt = System.currentTimeMillis() + DAILY_REFRESH_MS;
+                  saveDailyShopData();
+
+                  if (announce) {
+                      DailyOffer liveMythic = getActiveMythicOffer();
+                      if (liveMythic != null) {
+                          broadcastMythicDrop(liveMythic);
+                      } else {
+                          Component msg = Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
+                                  .append(Component.text("The ", NamedTextColor.LIGHT_PURPLE))
+                                  .append(Component.text("Daily Sin Shop", NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text(" has refreshed with 5 new deals! Check ", NamedTextColor.LIGHT_PURPLE))
+                                  .append(Component.text("/sinshop daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                                  .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
+                          Bukkit.broadcast(msg);
+                          for (Player online : Bukkit.getOnlinePlayers()) {
+                              online.playSound(online.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.7f, 1.4f);
+                          }
+                      }
+                      refreshOpenDailyMenus();
+                  }
+              }
+
+              private int getDailyBoughtCount(UUID uid, String offerId) {
+                  Map<String, Integer> map = dailyPlayerPurchases.get(uid);
+                  return map == null ? 0 : map.getOrDefault(offerId, 0);
+              }
+
+              private void incrementDailyBoughtCount(UUID uid, String offerId) {
+                  dailyPlayerPurchases.computeIfAbsent(uid, k -> new HashMap<>())
+                          .merge(offerId, 1, Integer::sum);
+                  saveDailyShopData();
+              }
+
+              public void openDailyShopMenu(Player p) {
+                  checkDailyShopRefresh();
+                  boolean mythicLive = getActiveMythicOffer() != null;
+                  SinShopHolder holder = new SinShopHolder(MenuType.DAILY);
+                  Component title = mythicLive
+                          ? Component.text("★ MYTHIC Sin Shop - Daily Deals ★", NamedTextColor.RED, TextDecoration.BOLD)
+                          : Component.text("Sin Shop - Daily Deals", NamedTextColor.GOLD, TextDecoration.BOLD);
+                  Inventory inv = Bukkit.createInventory(holder, 36, title);
+                  holder.inv = inv;
+
+                  ItemStack blackPane = pane(Material.BLACK_STAINED_GLASS_PANE);
+                  ItemStack accentPane = pane(mythicLive ? Material.RED_STAINED_GLASS_PANE : Material.PURPLE_STAINED_GLASS_PANE);
+                  for (int i = 0; i < 36; i++) {
+                      inv.setItem(i, (i < 9 || i >= 27) ? accentPane : blackPane);
+                  }
+
+                  long sins = getSins(p.getUniqueId());
+                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
+                          List.of(
+                                  Component.text("Each player gets their own daily stock!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false))
+                          )));
+
+                  int[] dealSlots = {11, 12, 13, 14, 15};
+                  for (int idx = 0; idx < Math.min(dealSlots.length, activeDailyIds.size()); idx++) {
+                      DailyOffer offer = dailyOfferById.get(activeDailyIds.get(idx));
+                      if (offer == null) continue;
+
+                      int bought = getDailyBoughtCount(p.getUniqueId(), offer.id);
+                      int left = Math.max(0, offer.maxStock - bought);
+                      int slot = dealSlots[idx];
+
+                      String tierBadge = switch (offer.tier) {
+                          case 0 -> "★ MYTHIC BLACK MARKET (1% RARE) • 1/PLAYER";
+                          case 1 -> "✦ Tier 1 • Daily Custom 24h Item";
+                          case 2 -> "✦ Tier 2 • Flash Discount";
+                          default -> "✦ Tier 3 • Daily Supply Bundle";
+                      };
+                      NamedTextColor tierColor = switch (offer.tier) {
+                          case 0 -> NamedTextColor.RED;
+                          case 1 -> NamedTextColor.LIGHT_PURPLE;
+                          case 2 -> NamedTextColor.GOLD;
+                          default -> NamedTextColor.AQUA;
+                      };
+
+                      if (left <= 0) {
+                          ItemStack soldOut = icon(Material.BARRIER, "SOLD OUT — " + offer.name, NamedTextColor.RED,
+                                  List.of(
+                                          Component.text(tierBadge, NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false),
+                                          Component.empty(),
+                                          Component.text("Your Daily Stock: 0/" + offer.maxStock + " left", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                                          Component.text("Resets in " + formatRemaining(dailyNextRefreshAt), NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                  ));
+                          inv.setItem(slot, soldOut);
+                          holder.slotActions.put(slot, "daily_sold_out");
+                          continue;
+                      }
+
+                      ItemStack display = buildDailyPreviewIcon(offer).clone();
+                      ItemMeta meta = display.getItemMeta();
+                      List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                      lore.add(0, Component.text(tierBadge, tierColor, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      lore.add(Component.empty());
+                      lore.add(Component.text("Price: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                              .append(Component.text(offer.cost + " Sins", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)));
+                      lore.add(Component.text("Your Daily Stock: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                              .append(Component.text(left + "/" + offer.maxStock + " left", NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)));
+                      lore.add(Component.text(sins >= offer.cost ? "Click to purchase!" : "Not enough Sins",
+                              sins >= offer.cost ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false));
+                      meta.lore(lore);
+                      display.setItemMeta(meta);
+                      inv.setItem(slot, display);
+                      holder.slotActions.put(slot, "daily_buy:" + offer.id);
+                  }
+
+                  inv.setItem(22, icon(Material.CLOCK, "Next Daily Refresh", NamedTextColor.AQUA,
+                          List.of(
+                                  Component.text("Refreshes in: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)),
+                                  Component.text("All 5 deals & your daily stock reset automatically!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                          )));
+                  inv.setItem(31, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
+                  holder.slotActions.put(31, "back_main");
+                  p.openInventory(inv);
+              }
+
+              private ItemStack buildDailyPreviewIcon(DailyOffer offer) {
+                  return switch (offer.id) {
+                      case "daily_mythic_mace_smash" -> createPermanentSinMaceSmash();
+                      case "daily_mythic_mace_pvp" -> createPermanentSinMacePvp();
+                      case "daily_mythic_elytra" -> createPermanentSinElytra();
+                      case "daily_mythic_heavy_core" -> createMythicHeavyCore(true);
+                      case "daily_sin_shovel" -> createSinShovel(true);
+                      case "daily_sinner_silk_shovel" -> createSinnerSilkShovel(true);
+                      case "daily_sin_magnet" -> createSinMagnetCharm(true);
+                      case "daily_sin_haste_charm" -> createSinHasteCharm(true);
+                      case "daily_sin_harvester_hoe" -> createSinHarvesterHoe(true);
+                      case "daily_flash_sin_pickaxe" -> {
+                          ItemStack is = createSinPickaxe(true);
+                          appendDiscountLore(is, "25% OFF • Regular: 1,250 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_sinner_pickaxe" -> {
+                          ItemStack is = createSinnerSilkPickaxe(true);
+                          appendDiscountLore(is, "25% OFF • Regular: 1,250 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_sin_axe" -> {
+                          ItemStack is = createSinAxe(true);
+                          appendDiscountLore(is, "25% OFF • Regular: 1,250 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_sinner_axe" -> {
+                          ItemStack is = createSinnerTreeAxe(true);
+                          appendDiscountLore(is, "25% OFF • Regular: 1,250 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_ig_spawner" -> {
+                          ItemStack is = buildSpawnerItem(EntityType.IRON_GOLEM, "Iron Golem Spawner");
+                          appendDiscountLore(is, "~25% OFF • Regular: 2,500 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_blaze_spawner" -> {
+                          ItemStack is = buildSpawnerItem(EntityType.BLAZE, "Blaze Spawner");
+                          appendDiscountLore(is, "~25% OFF • Regular: 1,500 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_creeper_spawner" -> {
+                          ItemStack is = buildSpawnerItem(EntityType.CREEPER, "Creeper Spawner");
+                          appendDiscountLore(is, "25% OFF • Regular: 1,000 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_skeleton_spawner" -> {
+                          ItemStack is = buildSpawnerItem(EntityType.SKELETON, "Skeleton Spawner");
+                          appendDiscountLore(is, "25% OFF • Regular: 1,000 Sins");
+                          yield is;
+                      }
+                      case "daily_flash_sinner_gear" -> icon(Material.NETHERITE_CHESTPLATE, "Random Sinner Gear Piece", NamedTextColor.DARK_PURPLE,
+                              List.of(
+                                      Component.text("Grants 1 random permanent Sinner piece:", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                      Component.text("Helmet, Chestplate, Leggings, Boots, or Sword!", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false),
+                                      Component.text("~28% OFF • Regular: 450 Sins", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false)
+                              ));
+                      case "daily_bundle_totems" -> icon(Material.TOTEM_OF_UNDYING, "16x Sin Totem Pack", NamedTextColor.GOLD,
+                              List.of(
+                                      Component.text("Receive 16x Sin Totems", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                      Component.text("Bundle Deal • Regular: 240 Sins", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false)
+                              ));
+                      case "daily_bundle_crystal" -> icon(Material.END_CRYSTAL, "Crystal PvP Refill Bundle", NamedTextColor.LIGHT_PURPLE,
+                              List.of(
+                                      Component.text("Includes 64x Sin Crystals + 64x Sin Obsidian", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                      Component.text("Bundle Deal • Regular: 210 Sins", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false)
+                              ));
+                      case "daily_bundle_anchor" -> icon(Material.RESPAWN_ANCHOR, "Anchor PvP Refill Bundle", NamedTextColor.LIGHT_PURPLE,
+                              List.of(
+                                      Component.text("Includes 64x Sin Anchor + 64x Sin Glowstone", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                      Component.text("Bundle Deal • Regular: 210 Sins", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false)
+                              ));
+                      case "daily_bundle_haste4" -> createHaste4ExtendedPotion();
+                      case "daily_bundle_combat" -> {
+                          ItemStack is = createPvpPotion("3x Sin Combat Brew Pack", Color.fromRGB(185, 30, 185),
+                                  List.of(new PotionEffect(PotionEffectType.STRENGTH, 20 * 180, 1), new PotionEffect(PotionEffectType.SPEED, 20 * 180, 1)),
+                                  "Receive 3x Splash Strength II + Speed II (3:00)");
+                          is.setAmount(3);
+                          appendDiscountLore(is, "Bundle Deal • Regular: 300 Sins");
+                          yield is;
+                      }
+                      case "daily_bundle_gapples" -> icon(Material.GOLDEN_APPLE, "64x Golden Apples", NamedTextColor.GOLD,
+                              List.of(Component.text("Full stack of 64x Golden Apples", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+                      case "daily_bundle_rockets" -> icon(Material.FIREWORK_ROCKET, "64x Flight-3 Firework Rockets", NamedTextColor.AQUA,
+                              List.of(Component.text("Full stack of 64x Flight Duration 3 Rockets", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+                      case "daily_bundle_xp" -> icon(Material.EXPERIENCE_BOTTLE, "64x Bottle o' Enchanting", NamedTextColor.GREEN,
+                              List.of(Component.text("Fast Mending armor & tool repair stack", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+                      case "daily_bundle_tnt" -> icon(Material.TNT, "64x TNT", NamedTextColor.RED,
+                              List.of(Component.text("Full stack of 64x TNT for base raids", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+                      default -> icon(Material.CHEST, offer.name, NamedTextColor.GOLD, List.of());
+                  };
+              }
+
+              private void appendDiscountLore(ItemStack item, String discountLine) {
+                  ItemMeta meta = item.getItemMeta();
+                  List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                  lore.add(Component.text(discountLine, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.lore(lore);
+                  item.setItemMeta(meta);
+              }
+
+              private void purchaseDailyOffer(Player p, String offerId) {
+                  checkDailyShopRefresh();
+                  if (!activeDailyIds.contains(offerId)) {
+                      p.sendMessage(Component.text("[SinShop] That daily deal has already rotated out! Opening fresh deals...", NamedTextColor.YELLOW));
+                      openDailyShopMenu(p);
+                      return;
+                  }
+                  DailyOffer offer = dailyOfferById.get(offerId);
+                  if (offer == null) return;
+
+                  int bought = getDailyBoughtCount(p.getUniqueId(), offer.id);
+                  if (bought >= offer.maxStock) {
+                      p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                      p.sendMessage(Component.text("[SinShop] You already bought all " + offer.maxStock + "/" + offer.maxStock + " of your daily stock for " + offer.name + "!", NamedTextColor.RED));
+                      openDailyShopMenu(p);
+                      return;
+                  }
+
+                  if (!takeSins(p.getUniqueId(), offer.cost)) {
+                      p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                      p.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
+                              .append(Component.text("You need " + offer.cost + " Sins to buy " + offer.name + "!", NamedTextColor.RED)));
+                      return;
+                  }
+
+                  incrementDailyBoughtCount(p.getUniqueId(), offer.id);
+
+                  List<ItemStack> rewards = new ArrayList<>();
+                  String rewardLabel = offer.name;
+                  switch (offer.id) {
+                      case "daily_mythic_mace_smash" -> rewards.add(createPermanentSinMaceSmash());
+                      case "daily_mythic_mace_pvp" -> rewards.add(createPermanentSinMacePvp());
+                      case "daily_mythic_elytra" -> rewards.add(createPermanentSinElytra());
+                      case "daily_mythic_heavy_core" -> rewards.add(createMythicHeavyCore(false));
+                      case "daily_sin_shovel" -> rewards.add(createSinShovel(false));
+                      case "daily_sinner_silk_shovel" -> rewards.add(createSinnerSilkShovel(false));
+                      case "daily_sin_magnet" -> rewards.add(createSinMagnetCharm(false));
+                      case "daily_sin_haste_charm" -> rewards.add(createSinHasteCharm(false));
+                      case "daily_sin_harvester_hoe" -> rewards.add(createSinHarvesterHoe(false));
+                      case "daily_flash_sin_pickaxe" -> rewards.add(createSinPickaxe(false));
+                      case "daily_flash_sinner_pickaxe" -> rewards.add(createSinnerSilkPickaxe(false));
+                      case "daily_flash_sin_axe" -> rewards.add(createSinAxe(false));
+                      case "daily_flash_sinner_axe" -> rewards.add(createSinnerTreeAxe(false));
+                      case "daily_flash_ig_spawner" -> rewards.add(buildSpawnerItem(EntityType.IRON_GOLEM, "Iron Golem Spawner"));
+                      case "daily_flash_blaze_spawner" -> rewards.add(buildSpawnerItem(EntityType.BLAZE, "Blaze Spawner"));
+                      case "daily_flash_creeper_spawner" -> rewards.add(buildSpawnerItem(EntityType.CREEPER, "Creeper Spawner"));
+                      case "daily_flash_skeleton_spawner" -> rewards.add(buildSpawnerItem(EntityType.SKELETON, "Skeleton Spawner"));
+                      case "daily_flash_sinner_gear" -> {
+                          int roll = ThreadLocalRandom.current().nextInt(5);
+                          switch (roll) {
+                              case 0 -> { rewards.add(createSinnerArmor("Sin Helmet", Material.NETHERITE_HELMET, false)); rewardLabel = "Sin Helmet"; }
+                              case 1 -> { rewards.add(createSinnerArmor("Sin Chestplate", Material.NETHERITE_CHESTPLATE, false)); rewardLabel = "Sin Chestplate"; }
+                              case 2 -> { rewards.add(createSinnerArmor("Sin Leggings", Material.NETHERITE_LEGGINGS, true)); rewardLabel = "Sin Leggings"; }
+                              case 3 -> { rewards.add(createSinnerArmor("Sin Boots", Material.NETHERITE_BOOTS, false)); rewardLabel = "Sin Boots"; }
+                              default -> { rewards.add(createSinnerSword()); rewardLabel = "Sin Sword"; }
+                          }
+                      }
+                      case "daily_bundle_totems" -> {
+                          for (int i = 0; i < 16; i++) {
+                              rewards.add(createSinSupply("Sin Totem", Material.TOTEM_OF_UNDYING, 1, "Sinner Set • Crystal PvP Supply"));
+                          }
+                      }
+                      case "daily_bundle_crystal" -> {
+                          rewards.add(createSinSupply("Sin Crystals", Material.END_CRYSTAL, 64, "Sinner Set • Crystal PvP Supply"));
+                          rewards.add(createSinSupply("Sin Obsidian", Material.OBSIDIAN, 64, "Sinner Set • Crystal PvP Supply"));
+                      }
+                      case "daily_bundle_anchor" -> {
+                          rewards.add(createSinSupply("Sin Anchor", Material.RESPAWN_ANCHOR, 64, "Sinner Set • Crystal PvP Supply"));
+                          rewards.add(createSinSupply("Sin Glowstone", Material.GLOWSTONE, 64, "Sinner Set • Crystal PvP Supply"));
+                      }
+                      case "daily_bundle_haste4" -> rewards.add(createHaste4ExtendedPotion());
+                      case "daily_bundle_combat" -> {
+                          for (int i = 0; i < 3; i++) {
+                              rewards.add(createPvpPotion("Sin Combat Brew", Color.fromRGB(185, 30, 185),
+                                      List.of(new PotionEffect(PotionEffectType.STRENGTH, 20 * 180, 1), new PotionEffect(PotionEffectType.SPEED, 20 * 180, 1)),
+                                      "3:00 of Strength II + Speed II"));
+                          }
+                      }
+                      case "daily_bundle_gapples" -> rewards.add(new ItemStack(Material.GOLDEN_APPLE, 64));
+                      case "daily_bundle_rockets" -> rewards.add(createFlight3Rockets(64));
+                      case "daily_bundle_xp" -> rewards.add(new ItemStack(Material.EXPERIENCE_BOTTLE, 64));
+                      case "daily_bundle_tnt" -> rewards.add(new ItemStack(Material.TNT, 64));
+                  }
+
+                  for (ItemStack reward : rewards) {
+                      Map<Integer, ItemStack> left = p.getInventory().addItem(reward);
+                      for (ItemStack extra : left.values()) {
+                          p.getWorld().dropItemNaturally(p.getLocation(), extra);
+                      }
+                  }
+
+                  int remainingStock = Math.max(0, offer.maxStock - getDailyBoughtCount(p.getUniqueId(), offer.id));
+                  p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
+                  p.sendMessage(Component.text("[Daily SinShop] ", NamedTextColor.GOLD, TextDecoration.BOLD)
+                          .append(Component.text("Purchased ", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false))
+                          .append(Component.text(rewardLabel, NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD))
+                          .append(Component.text(" for " + offer.cost + " Sins! ", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false))
+                          .append(Component.text("(" + remainingStock + "/" + offer.maxStock + " daily stock left)", NamedTextColor.AQUA).decoration(TextDecoration.BOLD, false)));
+
+                  Bukkit.getScheduler().runTask(this, () -> openDailyShopMenu(p));
+              }
+
+              private ItemStack createPermanentSinMaceSmash() {
+                  ItemStack item = new ItemStack(Material.MACE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Permanent Sin Mace (Smash)", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.DENSITY, 5, true);
+                  meta.addEnchant(Enchantment.WIND_BURST, 3, true);
+                  meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.lore(List.of(
+                          Component.text("Permanent Mythic Weapon • Smash Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createPermanentSinMacePvp() {
+                  ItemStack item = new ItemStack(Material.MACE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Permanent Sin Mace (PvP)", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.BREACH, 4, true);
+                  meta.addEnchant(Enchantment.WIND_BURST, 3, true);
+                  meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.lore(List.of(
+                          Component.text("Permanent Mythic Weapon • Armor-Shred PvP Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createPermanentSinElytra() {
+                  ItemStack item = new ItemStack(Material.ELYTRA);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Permanent Sin Elytra", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.lore(List.of(
+                          Component.text("Permanent Mythic Wings • Never Expires", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("1% Black Market Exclusive", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createMythicHeavyCore(boolean preview) {
+                  ItemStack item = new ItemStack(Material.HEAVY_CORE, 1);
+                  if (preview) {
+                      ItemMeta meta = item.getItemMeta();
+                      meta.displayName(Component.text("Heavy Core", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      meta.lore(List.of(
+                              Component.text("Rare Vanilla Mace Crafting Core", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive • Permanent", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                      item.setItemMeta(meta);
+                  }
+                  return item;
+              }
+
+              private ItemStack createHaste4ExtendedPotion() {
+                  ItemStack item = new ItemStack(Material.POTION);
+                  PotionMeta meta = (PotionMeta) item.getItemMeta();
+                  meta.displayName(Component.text("Sin Haste IV Brew (15m)", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.setColor(Color.fromRGB(235, 65, 0));
+                  meta.addCustomEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 900, 3), true);
+                  meta.lore(List.of(
+                          Component.text("Grants Haste IV for 15:00", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Daily Sin Shop • Triple-Duration Brew", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createFlight3Rockets(int amount) {
+                  ItemStack item = new ItemStack(Material.FIREWORK_ROCKET, amount);
+                  FireworkMeta meta = (FireworkMeta) item.getItemMeta();
+                  meta.setPower(3);
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinShovel(boolean preview) {
+                  ItemStack item = new ItemStack(Material.NETHERITE_SHOVEL);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Shovel", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.addEnchant(Enchantment.FORTUNE, 3, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "SHOVEL");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) {
+                      pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+                      pdc.set(keyExtended24h, PersistentDataType.BYTE, (byte) 1);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Digs a 3x3 area, 2 blocks deep (3x3x2)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 24h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "24h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinnerSilkShovel(boolean preview) {
+                  ItemStack item = new ItemStack(Material.NETHERITE_SHOVEL);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sinner Silk Shovel", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.addEnchant(Enchantment.SILK_TOUCH, 1, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "SHOVEL");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) {
+                      pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+                      pdc.set(keyExtended24h, PersistentDataType.BYTE, (byte) 1);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Digs a 3x3 area, 2 blocks deep (3x3x2) • Silk Touch", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 24h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "24h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinMagnetCharm(boolean preview) {
+                  ItemStack item = new ItemStack(Material.LODESTONE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Magnet Charm", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.UNBREAKING, 1, true);
+                  meta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "MAGNET_CHARM");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) {
+                      pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+                      pdc.set(keyExtended24h, PersistentDataType.BYTE, (byte) 1);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Keep in your inventory to auto-pull", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("mined blocks straight into your inventory!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 24h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "24h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinHasteCharm(boolean preview) {
+                  ItemStack item = new ItemStack(Material.BEACON);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Haste II Charm", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.UNBREAKING, 1, true);
+                  meta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "HASTE_CHARM");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) {
+                      pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+                      pdc.set(keyExtended24h, PersistentDataType.BYTE, (byte) 1);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Portable Beacon • Keep in your inventory", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("for passive Haste II anywhere!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 24h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "24h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createSinHarvesterHoe(boolean preview) {
+                  ItemStack item = new ItemStack(Material.NETHERITE_HOE);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Sin Harvester Hoe", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.EFFICIENCY, 5, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  meta.addEnchant(Enchantment.FORTUNE, 3, true);
+                  PersistentDataContainer pdc = meta.getPersistentDataContainer();
+                  pdc.set(keyToolType, PersistentDataType.STRING, "HARVESTER_HOE");
+                  long expiresAt = System.currentTimeMillis() + DURATION_TOOL_MS;
+                  if (!preview) {
+                      pdc.set(keyExpiresAt, PersistentDataType.LONG, expiresAt);
+                      pdc.set(keyExtended24h, PersistentDataType.BYTE, (byte) 1);
+                  }
+                  meta.lore(List.of(
+                          Component.text("Harvests & auto-replants a 3x3 crop area!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Temporary Item: 24h 0m lifespan", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                          Component.text("Time Left: " + (preview ? "24h 0m 00s" : formatRemaining(expiresAt)), NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                  ));
+                  item.setItemMeta(meta);
+                  return item;
               }
 
               // ==================== ITEM BUILDERS ====================
@@ -1078,6 +2204,11 @@ jobs:
                       case "cat_tools" -> Bukkit.getScheduler().runTask(this, () -> openToolsMenu(p));
                       case "cat_potions" -> Bukkit.getScheduler().runTask(this, () -> openPotionsMenu(p));
                       case "cat_ranks" -> Bukkit.getScheduler().runTask(this, () -> openRanksMenu(p));
+                      case "cat_daily" -> Bukkit.getScheduler().runTask(this, () -> openDailyShopMenu(p));
+                      case "daily_sold_out" -> {
+                          p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                          p.sendMessage(Component.text("[Daily SinShop] You've maxed out your daily stock for this item! Resets in " + formatRemaining(dailyNextRefreshAt) + ".", NamedTextColor.RED));
+                      }
                       case "back_main" -> Bukkit.getScheduler().runTask(this, () -> openMainMenu(p));
                       case "open_store_url" -> {
                           ItemStack clicked = e.getCurrentItem();
@@ -1136,6 +2267,10 @@ jobs:
                       case "buy_pot_combat" -> purchase(p, 100, createPvpPotion("Sin Combat Brew", Color.fromRGB(185, 30, 185),
                               List.of(new PotionEffect(PotionEffectType.STRENGTH, 20 * 180, 1), new PotionEffect(PotionEffectType.SPEED, 20 * 180, 1)), "3:00 of Strength II + Speed II"), "Sin Combat Brew", MenuType.POTIONS);
                       default -> {
+                          if (action.startsWith("daily_buy:")) {
+                              purchaseDailyOffer(p, action.substring("daily_buy:".length()));
+                              return;
+                          }
                           for (SpawnerOption opt : SPAWNERS) {
                               if (opt.id.equals(action)) {
                                   purchase(p, opt.cost, buildSpawnerItem(opt.mob, opt.name), opt.name, MenuType.SPAWNERS);
@@ -1231,6 +2366,128 @@ jobs:
                           }
                           sellContainerContents(p, targetInv);
                       }
+                      return;
+                  }
+
+                  if ("HARVESTER_HOE".equals(toolType)) {
+                      Block center = event.getBlock();
+                      if (isHarvestableCrop(center.getType())) {
+                          event.setCancelled(true);
+                          harvest3x3Crops(p, center, hand.clone());
+                      }
+                  }
+              }
+
+              @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+              public void onCharmBlockPlace(BlockPlaceEvent event) {
+                  ItemStack item = event.getItemInHand();
+                  if (item.getType().isAir() || !item.hasItemMeta()) return;
+                  String toolType = item.getItemMeta().getPersistentDataContainer().get(keyToolType, PersistentDataType.STRING);
+                  if ("MAGNET_CHARM".equals(toolType) || "HASTE_CHARM".equals(toolType)) {
+                      event.setCancelled(true);
+                      event.getPlayer().sendMessage(Component.text("[SinShop] Keep your Sin Charm in your inventory — it works automatically!", NamedTextColor.LIGHT_PURPLE));
+                  }
+              }
+
+              @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+              public void onMagnetBlockDrop(BlockDropItemEvent event) {
+                  Player p = event.getPlayer();
+                  if (!hasActiveCharm(p, "MAGNET_CHARM", System.currentTimeMillis())) return;
+                  Iterator<Item> it = event.getItems().iterator();
+                  while (it.hasNext()) {
+                      Item dropEntity = it.next();
+                      ItemStack stack = dropEntity.getItemStack();
+                      if (stack.getType().isAir() || stack.getAmount() <= 0) continue;
+                      Map<Integer, ItemStack> leftover = p.getInventory().addItem(stack);
+                      if (leftover.isEmpty()) {
+                          dropEntity.remove();
+                          it.remove();
+                      } else {
+                          ItemStack rem = leftover.values().iterator().next();
+                          dropEntity.setItemStack(rem);
+                      }
+                  }
+              }
+
+              private boolean hasActiveCharm(Player p, String charmType, long now) {
+                  for (ItemStack item : p.getInventory().getContents()) {
+                      if (item == null || item.getType().isAir() || !item.hasItemMeta()) continue;
+                      PersistentDataContainer pdc = item.getItemMeta().getPersistentDataContainer();
+                      if (!charmType.equals(pdc.get(keyToolType, PersistentDataType.STRING))) continue;
+                      Long exp = pdc.get(keyExpiresAt, PersistentDataType.LONG);
+                      if (exp == null || now < exp) return true;
+                  }
+                  return false;
+              }
+
+              private boolean isHarvestableCrop(Material mat) {
+                  return mat == Material.WHEAT || mat == Material.CARROTS || mat == Material.POTATOES
+                          || mat == Material.BEETROOTS || mat == Material.NETHER_WART;
+              }
+
+              private Material getCropSeedMaterial(Material cropMat) {
+                  return switch (cropMat) {
+                      case WHEAT -> Material.WHEAT_SEEDS;
+                      case CARROTS -> Material.CARROT;
+                      case POTATOES -> Material.POTATO;
+                      case BEETROOTS -> Material.BEETROOT_SEEDS;
+                      case NETHER_WART -> Material.NETHER_WART;
+                      default -> null;
+                  };
+              }
+
+              private void harvest3x3Crops(Player p, Block center, ItemStack toolCopy) {
+                  boolean magnet = hasActiveCharm(p, "MAGNET_CHARM", System.currentTimeMillis());
+                  active3x3Mining.add(p.getUniqueId());
+                  try {
+                      for (int dx = -1; dx <= 1; dx++) {
+                          for (int dz = -1; dz <= 1; dz++) {
+                              Block b = center.getRelative(dx, 0, dz);
+                              Material mat = b.getType();
+                              if (!isHarvestableCrop(mat)) continue;
+                              if (!(b.getBlockData() instanceof Ageable ageable)) continue;
+                              if (ageable.getAge() < ageable.getMaximumAge()) continue;
+
+                              BlockBreakEvent subEvent = new BlockBreakEvent(b, p);
+                              Bukkit.getPluginManager().callEvent(subEvent);
+                              if (subEvent.isCancelled()) continue;
+
+                              if (subEvent.isDropItems()) {
+                                  Collection<ItemStack> drops = new ArrayList<>(b.getDrops(toolCopy, p));
+                                  Material seedMat = getCropSeedMaterial(mat);
+                                  boolean consumedSeed = false;
+                                  List<ItemStack> finalDrops = new ArrayList<>();
+                                  for (ItemStack d : drops) {
+                                      if (d == null || d.getType().isAir() || d.getAmount() <= 0) continue;
+                                      ItemStack copy = d.clone();
+                                      if (!consumedSeed && seedMat != null && copy.getType() == seedMat) {
+                                          consumedSeed = true;
+                                          if (copy.getAmount() > 1) {
+                                              copy.setAmount(copy.getAmount() - 1);
+                                              finalDrops.add(copy);
+                                          }
+                                      } else {
+                                          finalDrops.add(copy);
+                                      }
+                                  }
+                                  for (ItemStack drop : finalDrops) {
+                                      if (magnet) {
+                                          for (ItemStack rem : p.getInventory().addItem(drop).values()) {
+                                              b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.3, 0.5), rem);
+                                          }
+                                      } else {
+                                          b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.3, 0.5), drop);
+                                      }
+                                  }
+                              }
+
+                              ageable.setAge(0);
+                              b.setBlockData(ageable, true);
+                              b.getWorld().playEffect(b.getLocation(), Effect.STEP_SOUND, mat);
+                          }
+                      }
+                  } finally {
+                      active3x3Mining.remove(p.getUniqueId());
                   }
               }
 
@@ -1301,7 +2558,9 @@ jobs:
                       return;
                   }
 
-                  if ("PICKAXE".equals(toolType)) {
+                  if ("PICKAXE".equals(toolType) || "SHOVEL".equals(toolType)) {
+                      boolean isShovel = "SHOVEL".equals(toolType);
+                      if (isShovel && !Tag.MINEABLE_SHOVEL.isTagged(center.getType())) return;
                       BlockFace facing = resolveMiningDepthFace(p, center);
                       Vector depthVec = new Vector(facing.getModX(), facing.getModY(), facing.getModZ());
                       Vector rightVec;
@@ -1323,7 +2582,7 @@ jobs:
                                   int dy = (int) Math.round(depthVec.getY() * d + rightVec.getY() * r + upVec.getY() * u);
                                   int dz = (int) Math.round(depthVec.getZ() * d + rightVec.getZ() * r + upVec.getZ() * u);
                                   Block target = center.getRelative(dx, dy, dz);
-                                  if (isBreakableBySinPickaxe(target)) {
+                                  if (isBreakableBySinPickaxe(target) && (!isShovel || Tag.MINEABLE_SHOVEL.isTagged(target.getType()))) {
                                       targets.add(target);
                                   }
                               }
@@ -1343,6 +2602,7 @@ jobs:
 
                               for (Block target : targets) {
                                   if (!isBreakableBySinPickaxe(target)) continue;
+                                  if (isShovel && !Tag.MINEABLE_SHOVEL.isTagged(target.getType())) continue;
                                   breakExtraBlockSafely(p, target, toolCopy);
                               }
                           } finally {
@@ -1378,7 +2638,19 @@ jobs:
                   if (subEvent.isCancelled()) return;
 
                   if (subEvent.isDropItems()) {
-                      target.breakNaturally(toolCopy, true);
+                      if (hasActiveCharm(p, "MAGNET_CHARM", System.currentTimeMillis())) {
+                          Collection<ItemStack> drops = target.getDrops(toolCopy, p);
+                          target.getWorld().playEffect(target.getLocation(), Effect.STEP_SOUND, mat);
+                          target.setType(Material.AIR, true);
+                          for (ItemStack drop : drops) {
+                              if (drop == null || drop.getType().isAir() || drop.getAmount() <= 0) continue;
+                              for (ItemStack rem : p.getInventory().addItem(drop).values()) {
+                                  target.getWorld().dropItemNaturally(p.getLocation(), rem);
+                              }
+                          }
+                      } else {
+                          target.breakNaturally(toolCopy, true);
+                      }
                   } else {
                       target.setType(Material.AIR, true);
                   }
@@ -1521,6 +2793,9 @@ jobs:
 
               private void tickExpiredItems() {
                   long now = System.currentTimeMillis();
+                  if (now >= dailyNextRefreshAt && dailyNextRefreshAt > 0L) {
+                      rotateDailyShop(true);
+                  }
                   for (Player p : Bukkit.getOnlinePlayers()) {
                       boolean brokeAny = false;
                       PlayerInventory pInv = p.getInventory();
@@ -1538,6 +2813,15 @@ jobs:
                       if (brokeAny) {
                           p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 0.9f);
                           p.sendMessage(Component.text("[SinShop] One of your temporary Sin items reached 0s and shattered!", NamedTextColor.RED));
+                      }
+
+                      // Passive Haste II from carried Sin Haste II Charm (never overwrites stronger Haste III/IV)
+                      if (hasActiveCharm(p, "HASTE_CHARM", now)) {
+                          PotionEffect currentHaste = p.getPotionEffect(PotionEffectType.HASTE);
+                          if (currentHaste == null || currentHaste.getAmplifier() < 1
+                                  || (currentHaste.getAmplifier() == 1 && currentHaste.getDuration() < 45)) {
+                              p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 60, 1, true, false, true));
+                          }
                       }
 
                       // Show live second-by-second countdown on the Action Bar when holding a temporary Sin item
@@ -1703,6 +2987,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.4
-          path: target/StrudsSinShop-1.1.4.jar
+          name: StrudsSinShop-1.1.7
+          path: target/StrudsSinShop-1.1.7.jar
           if-no-files-found: error
