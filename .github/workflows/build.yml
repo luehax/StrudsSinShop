@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.7
+          version: 1.1.8
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -91,7 +91,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.7</version>
+              <version>1.1.8</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -326,7 +326,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.7 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.8 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               private boolean is24HourToolType(String toolType) {
@@ -812,33 +812,7 @@ jobs:
 
                   // Daily Sin Shop category (Slot 20 — symmetrical with Potions at 22 & Ranks at 24)
                   checkDailyShopRefresh();
-                  DailyOffer activeMythic = getActiveMythicOffer();
-                  ItemStack dailyIcon = new ItemStack(activeMythic != null ? Material.NETHER_STAR : Material.CLOCK);
-                  ItemMeta dMeta = dailyIcon.getItemMeta();
-                  dMeta.displayName(activeMythic != null
-                          ? Component.text("★ MYTHIC Daily Sin Shop! ★", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)
-                          : Component.text("✦ Daily Sin Shop", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
-                  dMeta.addEnchant(Enchantment.UNBREAKING, 1, true);
-                  dMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
-                  List<Component> dailyLore = new ArrayList<>();
-                  if (activeMythic != null) {
-                      dailyLore.add(Component.text("★ 1% MYTHIC DROP LIVE: " + activeMythic.name + "!", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
-                      dailyLore.add(Component.text("Purely 1 per player while live!", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
-                      dailyLore.add(Component.empty());
-                  }
-                  dailyLore.add(Component.text("5 rotating deals every 24 hours!", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
-                  dailyLore.add(Component.text("• 1 Daily Custom 24h Tool / Charm (1% Mythic!)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
-                  dailyLore.add(Component.text("• 2 Flash-Discounted Sin Shop Deals", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
-                  dailyLore.add(Component.text("• 2 Grind & PvP Supply Bundles", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
-                  dailyLore.add(Component.empty());
-                  dailyLore.add(Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
-                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)));
-                  dailyLore.add(Component.text("Personal per-player daily stock!", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
-                  dailyLore.add(Component.empty());
-                  dailyLore.add(Component.text("Click to open Daily Sin Shop", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
-                  dMeta.lore(dailyLore);
-                  dailyIcon.setItemMeta(dMeta);
-                  inv.setItem(20, dailyIcon);
+                  inv.setItem(20, buildMainDailyIcon());
                   holder.slotActions.put(20, "cat_daily");
 
                   // New Potions category directly below the Emerald Block (Slot 22)
@@ -1244,8 +1218,13 @@ jobs:
 
               private void refreshOpenDailyMenus() {
                   for (Player online : Bukkit.getOnlinePlayers()) {
-                      if (online.getOpenInventory().getTopInventory().getHolder() instanceof SinShopHolder h && h.type == MenuType.DAILY) {
-                          openDailyShopMenu(online);
+                      InventoryHolder ih = online.getOpenInventory().getTopInventory().getHolder();
+                      if (ih instanceof SinShopHolder h) {
+                          if (h.type == MenuType.DAILY) {
+                              openDailyShopMenu(online);
+                          } else if (h.type == MenuType.MAIN) {
+                              updateLiveSinShopTimers(online, h);
+                          }
                       }
                   }
               }
@@ -1412,6 +1391,93 @@ jobs:
                   saveDailyShopData();
               }
 
+              private ItemStack buildMainDailyIcon() {
+                  DailyOffer activeMythic = getActiveMythicOffer();
+                  ItemStack dailyIcon = new ItemStack(activeMythic != null ? Material.NETHER_STAR : Material.CLOCK);
+                  ItemMeta dMeta = dailyIcon.getItemMeta();
+                  dMeta.displayName(activeMythic != null
+                          ? Component.text("★ MYTHIC Daily Sin Shop! ★", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)
+                          : Component.text("✦ Daily Sin Shop", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  dMeta.addEnchant(Enchantment.UNBREAKING, 1, true);
+                  dMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
+                  List<Component> dailyLore = new ArrayList<>();
+                  if (activeMythic != null) {
+                      dailyLore.add(Component.text("★ 1% MYTHIC DROP LIVE: " + activeMythic.name + "!", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      dailyLore.add(Component.text("Purely 1 per player while live!", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+                      dailyLore.add(Component.empty());
+                  }
+                  dailyLore.add(Component.text("5 rotating deals every 24 hours!", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 1 Daily Custom 24h Tool / Charm (1% Mythic!)", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 2 Flash-Discounted Sin Shop Deals", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.text("• 2 Grind & PvP Supply Bundles", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.empty());
+                  dailyLore.add(Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)));
+                  dailyLore.add(Component.text("Personal per-player daily stock!", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
+                  dailyLore.add(Component.empty());
+                  dailyLore.add(Component.text("Click to open Daily Sin Shop", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
+                  dMeta.lore(dailyLore);
+                  dailyIcon.setItemMeta(dMeta);
+                  return dailyIcon;
+              }
+
+              private ItemStack buildDailyHeaderIcon(long sins) {
+                  return icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
+                          List.of(
+                                  Component.text("Each player gets their own daily stock!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                                  Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false))
+                          ));
+              }
+
+              private ItemStack buildDailyClockIcon() {
+                  return icon(Material.CLOCK, "Next Daily Refresh", NamedTextColor.AQUA,
+                          List.of(
+                                  Component.text("Refreshes in: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)),
+                                  Component.text("All 5 deals & your daily stock reset automatically!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                          ));
+              }
+
+              private void updateLiveSinShopTimers(Player p, SinShopHolder holder) {
+                  Inventory inv = holder.inv;
+                  if (inv == null) return;
+                  if (holder.type == MenuType.MAIN) {
+                      inv.setItem(20, buildMainDailyIcon());
+                  } else if (holder.type == MenuType.DAILY) {
+                      long sins = getSins(p.getUniqueId());
+                      inv.setItem(4, buildDailyHeaderIcon(sins));
+                      inv.setItem(22, buildDailyClockIcon());
+
+                      // Also tick any SOLD OUT barrier countdown lines smoothly in-place
+                      String updatedReset = "Resets in " + formatRemaining(dailyNextRefreshAt);
+                      int[] dealSlots = {11, 12, 13, 14, 15};
+                      for (int slot : dealSlots) {
+                          ItemStack stack = inv.getItem(slot);
+                          if (stack == null || stack.getType() != Material.BARRIER || !stack.hasItemMeta()) continue;
+                          ItemMeta meta = stack.getItemMeta();
+                          if (!meta.hasLore()) continue;
+                          List<Component> lore = new ArrayList<>(meta.lore());
+                          boolean changed = false;
+                          for (int l = 0; l < lore.size(); l++) {
+                              String plain = PlainTextComponentSerializer.plainText().serialize(lore.get(l));
+                              if (plain.startsWith("Resets in ")) {
+                                  if (!plain.equals(updatedReset)) {
+                                      lore.set(l, Component.text(updatedReset, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+                                      changed = true;
+                                  }
+                                  break;
+                              }
+                          }
+                          if (changed) {
+                              meta.lore(lore);
+                              stack.setItemMeta(meta);
+                              inv.setItem(slot, stack);
+                          }
+                      }
+                  }
+              }
+
               public void openDailyShopMenu(Player p) {
                   checkDailyShopRefresh();
                   boolean mythicLive = getActiveMythicOffer() != null;
@@ -1429,12 +1495,7 @@ jobs:
                   }
 
                   long sins = getSins(p.getUniqueId());
-                  inv.setItem(4, icon(Material.NETHER_STAR, "Your Sins: " + sins, NamedTextColor.LIGHT_PURPLE,
-                          List.of(
-                                  Component.text("Each player gets their own daily stock!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                                  Component.text("Next Refresh: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
-                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false))
-                          )));
+                  inv.setItem(4, buildDailyHeaderIcon(sins));
 
                   int[] dealSlots = {11, 12, 13, 14, 15};
                   for (int idx = 0; idx < Math.min(dealSlots.length, activeDailyIds.size()); idx++) {
@@ -1488,12 +1549,7 @@ jobs:
                       holder.slotActions.put(slot, "daily_buy:" + offer.id);
                   }
 
-                  inv.setItem(22, icon(Material.CLOCK, "Next Daily Refresh", NamedTextColor.AQUA,
-                          List.of(
-                                  Component.text("Refreshes in: ", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
-                                          .append(Component.text(formatRemaining(dailyNextRefreshAt), NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false)),
-                                  Component.text("All 5 deals & your daily stock reset automatically!", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
-                          )));
+                  inv.setItem(22, buildDailyClockIcon());
                   inv.setItem(31, icon(Material.ARROW, "Back to Categories", NamedTextColor.YELLOW, List.of()));
                   holder.slotActions.put(31, "back_main");
                   p.openInventory(inv);
@@ -1501,8 +1557,8 @@ jobs:
 
               private ItemStack buildDailyPreviewIcon(DailyOffer offer) {
                   return switch (offer.id) {
-                      case "daily_mythic_mace_smash" -> createPermanentSinMaceSmash();
-                      case "daily_mythic_mace_pvp" -> createPermanentSinMacePvp();
+                      case "daily_mythic_mace_smash" -> createPermanentSinMaceSmash(true);
+                      case "daily_mythic_mace_pvp" -> createPermanentSinMacePvp(true);
                       case "daily_mythic_elytra" -> createPermanentSinElytra();
                       case "daily_mythic_heavy_core" -> createMythicHeavyCore(true);
                       case "daily_sin_shovel" -> createSinShovel(true);
@@ -1630,8 +1686,8 @@ jobs:
                   List<ItemStack> rewards = new ArrayList<>();
                   String rewardLabel = offer.name;
                   switch (offer.id) {
-                      case "daily_mythic_mace_smash" -> rewards.add(createPermanentSinMaceSmash());
-                      case "daily_mythic_mace_pvp" -> rewards.add(createPermanentSinMacePvp());
+                      case "daily_mythic_mace_smash" -> rewards.add(createPermanentSinMaceSmash(false));
+                      case "daily_mythic_mace_pvp" -> rewards.add(createPermanentSinMacePvp(false));
                       case "daily_mythic_elytra" -> rewards.add(createPermanentSinElytra());
                       case "daily_mythic_heavy_core" -> rewards.add(createMythicHeavyCore(false));
                       case "daily_sin_shovel" -> rewards.add(createSinShovel(false));
@@ -1702,7 +1758,7 @@ jobs:
                   Bukkit.getScheduler().runTask(this, () -> openDailyShopMenu(p));
               }
 
-              private ItemStack createPermanentSinMaceSmash() {
+              private ItemStack createPermanentSinMaceSmash(boolean preview) {
                   ItemStack item = new ItemStack(Material.MACE);
                   ItemMeta meta = item.getItemMeta();
                   meta.displayName(Component.text("Permanent Sin Mace (Smash)", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
@@ -1711,15 +1767,21 @@ jobs:
                   meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   meta.addEnchant(Enchantment.MENDING, 1, true);
-                  meta.lore(List.of(
-                          Component.text("Permanent Mythic Weapon • Smash Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
-                  ));
+                  if (preview) {
+                      meta.lore(List.of(
+                              Component.text("Permanent Mythic Weapon • Smash Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  } else {
+                      meta.lore(List.of(
+                              Component.text("Mythic Weapon", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  }
                   item.setItemMeta(meta);
                   return item;
               }
 
-              private ItemStack createPermanentSinMacePvp() {
+              private ItemStack createPermanentSinMacePvp(boolean preview) {
                   ItemStack item = new ItemStack(Material.MACE);
                   ItemMeta meta = item.getItemMeta();
                   meta.displayName(Component.text("Permanent Sin Mace (PvP)", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
@@ -1728,10 +1790,16 @@ jobs:
                   meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   meta.addEnchant(Enchantment.MENDING, 1, true);
-                  meta.lore(List.of(
-                          Component.text("Permanent Mythic Weapon • Armor-Shred PvP Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
-                  ));
+                  if (preview) {
+                      meta.lore(List.of(
+                              Component.text("Permanent Mythic Weapon • Armor-Shred PvP Build", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  } else {
+                      meta.lore(List.of(
+                              Component.text("Mythic Weapon", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  }
                   item.setItemMeta(meta);
                   return item;
               }
@@ -2806,8 +2874,12 @@ jobs:
                       brokeAny |= checkAndUpdateInventory(p.getEnderChest(), now, -1, false);
 
                       Inventory top = p.getOpenInventory().getTopInventory();
-                      if (top != null && top.getHolder() != null && !(top.getHolder() instanceof SinShopHolder)) {
-                          brokeAny |= checkAndUpdateInventory(top, now, -1, false);
+                      if (top != null && top.getHolder() != null) {
+                          if (top.getHolder() instanceof SinShopHolder sinHolder) {
+                              updateLiveSinShopTimers(p, sinHolder);
+                          } else {
+                              brokeAny |= checkAndUpdateInventory(top, now, -1, false);
+                          }
                       }
 
                       if (brokeAny) {
@@ -2987,6 +3059,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.7
-          path: target/StrudsSinShop-1.1.7.jar
+          name: StrudsSinShop-1.1.8
+          path: target/StrudsSinShop-1.1.8.jar
           if-no-files-found: error
