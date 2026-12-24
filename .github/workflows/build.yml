@@ -19,7 +19,7 @@ jobs:
 
           cat << 'EOF' > src/main/resources/plugin.yml
           name: StrudsSinShop
-          version: 1.1.9
+          version: 1.1.11
           main: com.strudsen.sinshop.StrudsSinShop
           api-version: '1.21'
           description: Strud SMP /sinshop with Spawners, Potions, 3x3x2 Sin/Sinner Pickaxes, Tree-Breaker Sinner Axe, Auto-Sell Sin Axe, Sinner Gear, Crystal PvP Supplies, and /buysins Store
@@ -95,7 +95,7 @@ jobs:
               <modelVersion>4.0.0</modelVersion>
               <groupId>com.strudsen</groupId>
               <artifactId>StrudsSinShop</artifactId>
-              <version>1.1.9</version>
+              <version>1.1.11</version>
               <packaging>jar</packaging>
               <properties>
                   <maven.compiler.source>21</maven.compiler.source>
@@ -237,7 +237,9 @@ jobs:
                       new DailyOffer("daily_mythic_mace_smash", 0, "Permanent Sin Mace (Smash)", 5000, 1),
                       new DailyOffer("daily_mythic_mace_pvp", 0, "Permanent Sin Mace (PvP)", 5000, 1),
                       new DailyOffer("daily_mythic_elytra", 0, "Permanent Sin Elytra", 4500, 1),
-                      new DailyOffer("daily_mythic_heavy_core", 0, "Heavy Core", 3500, 1)
+                      new DailyOffer("daily_mythic_heavy_core", 0, "Heavy Core", 3500, 1),
+                      new DailyOffer("daily_mythic_trident", 0, "Permanent Sin Trident", 3500, 1),
+                      new DailyOffer("daily_mythic_egap", 0, "16x Enchanted Golden Apples", 3000, 1)
               );
 
               private static final List<DailyOffer> DAILY_TIER_1 = List.of(
@@ -330,7 +332,7 @@ jobs:
 
                   // Live 1-second timer tick without bobbing held items
                   Bukkit.getScheduler().runTaskTimer(this, this::tickExpiredItems, 20L, 20L);
-                  getLogger().info("StrudsSinShop v1.1.9 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
+                  getLogger().info("StrudsSinShop v1.1.11 enabled! Potions, Sinner Tools, Tree-Breaker, & Crystal PvP Supplies active.");
               }
 
               private boolean is24HourToolType(String toolType) {
@@ -562,16 +564,15 @@ jobs:
                           if (args.length >= 2) {
                               forcedId = resolveMythicAlias(args[1]);
                               if (forcedId == null) {
-                                  sender.sendMessage(Component.text("[SinShop] Unknown Mythic item! Use: mace, pvpmace, elytra, heavycore (or leave blank for random).", NamedTextColor.RED));
+                                  sender.sendMessage(Component.text("[SinShop] Unknown Mythic item! Use: mace, pvpmace, elytra, heavycore, trident, godapples (or leave blank for random).", NamedTextColor.RED));
                                   return;
                               }
                           }
                           rotateDailyShop(true, true, forcedId);
-                          DailyOffer liveMythic = getActiveMythicOffer();
+                          int mCount = countActiveMythics();
                           sender.sendMessage(Component.text("[SinShop] ", NamedTextColor.DARK_PURPLE)
-                                  .append(Component.text("Forced MYTHIC Black Market drop: ", NamedTextColor.GOLD, TextDecoration.BOLD))
-                                  .append(Component.text(liveMythic != null ? liveMythic.name : "Mythic", NamedTextColor.RED, TextDecoration.BOLD))
-                                  .append(Component.text(" (1 per player, 24h timer reset)!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
+                                  .append(Component.text("Forced FULL MYTHIC Sin Shop ", NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text("(" + mCount + "/5 ultra-rare Mythic items • 1 per player, 24h timer reset)!", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, false)));
                           return;
                       }
 
@@ -762,7 +763,7 @@ jobs:
                   String sub = args[0].toLowerCase(Locale.ROOT);
                   if (args.length == 2) {
                       if (sub.equals("forcemythic") || sub.equals("mythic")) {
-                          return filterPrefix(List.of("mace", "pvpmace", "elytra", "heavycore"), args[1]);
+                          return filterPrefix(List.of("mace", "pvpmace", "elytra", "heavycore", "trident", "godapples"), args[1]);
                       }
                       if (sub.equals("setdaily") || sub.equals("setslot")) {
                           return filterPrefix(List.of("1", "2", "3", "4", "5"), args[1]);
@@ -778,7 +779,7 @@ jobs:
                       }
                   } else if (args.length == 3) {
                       if (sub.equals("setdaily") || sub.equals("setslot")) {
-                          List<String> items = new ArrayList<>(List.of("mace", "pvpmace", "elytra", "heavycore"));
+                          List<String> items = new ArrayList<>(List.of("mace", "pvpmace", "elytra", "heavycore", "trident", "godapples"));
                           items.addAll(dailyOfferById.keySet());
                           return filterPrefix(items, args[2]);
                       }
@@ -1168,6 +1169,15 @@ jobs:
                   return null;
               }
 
+              private int countActiveMythics() {
+                  int count = 0;
+                  for (String id : activeDailyIds) {
+                      DailyOffer o = dailyOfferById.get(id);
+                      if (o != null && o.tier == 0) count++;
+                  }
+                  return count;
+              }
+
               // Public helper API used by StrudsSMPCore scoreboard to display live Daily Shop status & timer
               public long getDailyNextRefreshAt() {
                   checkDailyShopRefresh();
@@ -1211,6 +1221,8 @@ jobs:
                       case "pvpmace", "macepvp", "breach", "breachmace", "pvp", "daily_mythic_mace_pvp" -> "daily_mythic_mace_pvp";
                       case "elytra", "permelytra", "permanentelytra", "sinelytra", "daily_mythic_elytra" -> "daily_mythic_elytra";
                       case "heavycore", "heavy_core", "core", "daily_mythic_heavy_core" -> "daily_mythic_heavy_core";
+                      case "trident", "sintrident", "riptide", "daily_mythic_trident" -> "daily_mythic_trident";
+                      case "godapples", "godapple", "egap", "egaps", "notch", "enchantedgapples", "daily_mythic_egap" -> "daily_mythic_egap";
                       default -> null;
                   };
               }
@@ -1294,14 +1306,21 @@ jobs:
               }
 
               private void broadcastMythicDrop(DailyOffer mythic) {
+                  int mythicCount = countActiveMythics();
                   Component header = Component.text("★ ★ ★ ", NamedTextColor.GOLD, TextDecoration.BOLD)
-                          .append(Component.text("MYTHIC BLACK MARKET DROP!", NamedTextColor.RED, TextDecoration.BOLD))
+                          .append(Component.text(mythicCount > 1 ? "MYTHIC SIN SHOP IS LIVE!" : "MYTHIC BLACK MARKET DROP!", NamedTextColor.RED, TextDecoration.BOLD))
                           .append(Component.text(" ★ ★ ★", NamedTextColor.GOLD, TextDecoration.BOLD));
-                  Component detail = Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
-                          .append(Component.text(mythic.name, NamedTextColor.GOLD, TextDecoration.BOLD))
-                          .append(Component.text(" (" + mythic.cost + " Sins • 1 per player) is LIVE in ", NamedTextColor.LIGHT_PURPLE))
-                          .append(Component.text("/daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
-                          .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
+                  Component detail = mythicCount > 1
+                          ? Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
+                                  .append(Component.text(mythicCount + " ultra-rare Mythic items", NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text(" (1 per player each) just dropped in ", NamedTextColor.LIGHT_PURPLE))
+                                  .append(Component.text("/daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                                  .append(Component.text("!", NamedTextColor.LIGHT_PURPLE))
+                          : Component.text("✦ ", DARK_PINK, TextDecoration.BOLD)
+                                  .append(Component.text(mythic.name, NamedTextColor.GOLD, TextDecoration.BOLD))
+                                  .append(Component.text(" (" + mythic.cost + " Sins • 1 per player) is LIVE in ", NamedTextColor.LIGHT_PURPLE))
+                                  .append(Component.text("/daily", NamedTextColor.AQUA, TextDecoration.UNDERLINED))
+                                  .append(Component.text("!", NamedTextColor.LIGHT_PURPLE));
                   Bukkit.broadcast(Component.empty());
                   Bukkit.broadcast(header);
                   Bukkit.broadcast(detail);
@@ -1409,16 +1428,26 @@ jobs:
 
                   boolean hitMythic = forceMythic || (ThreadLocalRandom.current().nextDouble() < MYTHIC_CHANCE);
                   if (hitMythic) {
+                      // Full MYTHIC Sin Shop: ALL 5 slots roll distinct super-rare Mythic items!
                       if (forcedMythicId != null && dailyOfferById.containsKey(forcedMythicId)) {
                           activeDailyIds.add(forcedMythicId);
+                          List<DailyOffer> restPool = new ArrayList<>();
+                          for (DailyOffer o : DAILY_MYTHIC_POOL) {
+                              if (!o.id.equals(forcedMythicId)) restPool.add(o);
+                          }
+                          for (DailyOffer o : pickDistinctOffers(restPool, 4, avoid)) {
+                              activeDailyIds.add(o.id);
+                          }
                       } else {
-                          for (DailyOffer o : pickDistinctOffers(DAILY_MYTHIC_POOL, 1, avoid)) activeDailyIds.add(o.id);
+                          for (DailyOffer o : pickDistinctOffers(DAILY_MYTHIC_POOL, 5, avoid)) {
+                              activeDailyIds.add(o.id);
+                          }
                       }
                   } else {
                       for (DailyOffer o : pickDistinctOffers(DAILY_TIER_1, 1, avoid)) activeDailyIds.add(o.id);
+                      for (DailyOffer o : pickDistinctOffers(DAILY_TIER_2, 2, avoid)) activeDailyIds.add(o.id);
+                      for (DailyOffer o : pickDistinctOffers(DAILY_TIER_3, 2, avoid)) activeDailyIds.add(o.id);
                   }
-                  for (DailyOffer o : pickDistinctOffers(DAILY_TIER_2, 2, avoid)) activeDailyIds.add(o.id);
-                  for (DailyOffer o : pickDistinctOffers(DAILY_TIER_3, 2, avoid)) activeDailyIds.add(o.id);
 
                   dailyPlayerPurchases.clear();
                   dailyNextRefreshAt = System.currentTimeMillis() + DAILY_REFRESH_MS;
@@ -1466,8 +1495,12 @@ jobs:
                   dMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
                   List<Component> dailyLore = new ArrayList<>();
                   if (activeMythic != null) {
-                      dailyLore.add(Component.text("★ 1% MYTHIC DROP LIVE: " + activeMythic.name + "!", NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
-                      dailyLore.add(Component.text("Purely 1 per player while live!", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+                      int mCount = countActiveMythics();
+                      String mBanner = mCount > 1
+                              ? "★ 1% MYTHIC SHOP LIVE — " + mCount + " ULTRA-RARE ITEMS!"
+                              : "★ 1% MYTHIC DROP LIVE: " + activeMythic.name + "!";
+                      dailyLore.add(Component.text(mBanner, NamedTextColor.RED, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      dailyLore.add(Component.text("Purely 1 per player per item while live!", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
                       dailyLore.add(Component.empty());
                   }
                   dailyLore.add(Component.text("5 rotating deals every 24 hours!", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
@@ -1547,7 +1580,7 @@ jobs:
                   boolean mythicLive = getActiveMythicOffer() != null;
                   SinShopHolder holder = new SinShopHolder(MenuType.DAILY);
                   Component title = mythicLive
-                          ? Component.text("★ MYTHIC Sin Shop - Daily Deals ★", NamedTextColor.RED, TextDecoration.BOLD)
+                          ? Component.text("★ MYTHIC Sin Shop ★", NamedTextColor.RED, TextDecoration.BOLD)
                           : Component.text("Sin Shop - Daily Deals", NamedTextColor.GOLD, TextDecoration.BOLD);
                   Inventory inv = Bukkit.createInventory(holder, 36, title);
                   holder.inv = inv;
@@ -1623,8 +1656,10 @@ jobs:
                   return switch (offer.id) {
                       case "daily_mythic_mace_smash" -> createPermanentSinMaceSmash(true);
                       case "daily_mythic_mace_pvp" -> createPermanentSinMacePvp(true);
-                      case "daily_mythic_elytra" -> createPermanentSinElytra();
+                      case "daily_mythic_elytra" -> createPermanentSinElytra(true);
                       case "daily_mythic_heavy_core" -> createMythicHeavyCore(true);
+                      case "daily_mythic_trident" -> createPermanentSinTrident(true);
+                      case "daily_mythic_egap" -> createMythicGodApples(true);
                       case "daily_sin_shovel" -> createSinShovel(true);
                       case "daily_sinner_silk_shovel" -> createSinnerSilkShovel(true);
                       case "daily_sin_magnet" -> createSinMagnetCharm(true);
@@ -1752,8 +1787,10 @@ jobs:
                   switch (offer.id) {
                       case "daily_mythic_mace_smash" -> rewards.add(createPermanentSinMaceSmash(false));
                       case "daily_mythic_mace_pvp" -> rewards.add(createPermanentSinMacePvp(false));
-                      case "daily_mythic_elytra" -> rewards.add(createPermanentSinElytra());
+                      case "daily_mythic_elytra" -> rewards.add(createPermanentSinElytra(false));
                       case "daily_mythic_heavy_core" -> rewards.add(createMythicHeavyCore(false));
+                      case "daily_mythic_trident" -> rewards.add(createPermanentSinTrident(false));
+                      case "daily_mythic_egap" -> rewards.add(createMythicGodApples(false));
                       case "daily_sin_shovel" -> rewards.add(createSinShovel(false));
                       case "daily_sinner_silk_shovel" -> rewards.add(createSinnerSilkShovel(false));
                       case "daily_sin_magnet" -> rewards.add(createSinMagnetCharm(false));
@@ -1868,16 +1905,22 @@ jobs:
                   return item;
               }
 
-              private ItemStack createPermanentSinElytra() {
+              private ItemStack createPermanentSinElytra(boolean preview) {
                   ItemStack item = new ItemStack(Material.ELYTRA);
                   ItemMeta meta = item.getItemMeta();
                   meta.displayName(Component.text("Permanent Sin Elytra", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
                   meta.addEnchant(Enchantment.UNBREAKING, 3, true);
                   meta.addEnchant(Enchantment.MENDING, 1, true);
-                  meta.lore(List.of(
-                          Component.text("Permanent Mythic Wings • Never Expires", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
-                          Component.text("1% Black Market Exclusive", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
-                  ));
+                  if (preview) {
+                      meta.lore(List.of(
+                              Component.text("Permanent Mythic Wings • Never Expires", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  } else {
+                      meta.lore(List.of(
+                              Component.text("Mythic Wings", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  }
                   item.setItemMeta(meta);
                   return item;
               }
@@ -1890,6 +1933,41 @@ jobs:
                       meta.lore(List.of(
                               Component.text("Rare Vanilla Mace Crafting Core", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                               Component.text("1% Black Market Exclusive • Permanent", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                      item.setItemMeta(meta);
+                  }
+                  return item;
+              }
+
+              private ItemStack createPermanentSinTrident(boolean preview) {
+                  ItemStack item = new ItemStack(Material.TRIDENT);
+                  ItemMeta meta = item.getItemMeta();
+                  meta.displayName(Component.text("Permanent Sin Trident", NamedTextColor.AQUA, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                  meta.addEnchant(Enchantment.RIPTIDE, 3, true);
+                  meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+                  meta.addEnchant(Enchantment.MENDING, 1, true);
+                  if (preview) {
+                      meta.lore(List.of(
+                              Component.text("Permanent Mythic Weapon • Riptide Movement", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive • Never Expires", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  } else {
+                      meta.lore(List.of(
+                              Component.text("Mythic Weapon", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)
+                      ));
+                  }
+                  item.setItemMeta(meta);
+                  return item;
+              }
+
+              private ItemStack createMythicGodApples(boolean preview) {
+                  ItemStack item = new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 16);
+                  if (preview) {
+                      ItemMeta meta = item.getItemMeta();
+                      meta.displayName(Component.text("16x Enchanted Golden Apples", NamedTextColor.GOLD, TextDecoration.BOLD).decoration(TextDecoration.ITALIC, false));
+                      meta.lore(List.of(
+                              Component.text("Receive 16x God Apples for PvP & Raids", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                              Component.text("1% Black Market Exclusive", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
                       ));
                       item.setItemMeta(meta);
                   }
@@ -3123,6 +3201,6 @@ jobs:
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: StrudsSinShop-1.1.9
-          path: target/StrudsSinShop-1.1.9.jar
+          name: StrudsSinShop-1.1.11
+          path: target/StrudsSinShop-1.1.11.jar
           if-no-files-found: error
